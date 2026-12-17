@@ -18,8 +18,9 @@ const PUBLIC_PATHS = new Set(["/login", "/api/auth/login"]);
 
 function isPublic(pathname: string): boolean {
   if (PUBLIC_PATHS.has(pathname)) return true;
-  // Static assets served straight from public/
-  return /\.(?:png|svg|ico|webmanifest|json|gif|jpg|jpeg|woff2?)$/.test(pathname);
+  // Static assets served straight from public/. Root level only: matching the
+  // extension anywhere let `/api/agents/x.png` reach its handler unauthenticated.
+  return /^\/[^/]+\.(?:png|svg|ico|webmanifest|json|gif|jpg|jpeg|woff2?)$/.test(pathname);
 }
 
 function unauthorized(request: NextRequest): NextResponse {
