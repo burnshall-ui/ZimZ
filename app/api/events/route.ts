@@ -39,10 +39,17 @@ export async function GET() {
         }
       }, 15_000);
 
+      // The Gateway's hello-ok carries `auth.deviceToken`. Forward only the
+      // protocol version so the operator credential never reaches the browser.
+      const publicHello = (hello: unknown) => {
+        const protocol = (hello as { protocol?: unknown } | null)?.protocol;
+        return typeof protocol === "number" ? { protocol } : null;
+      };
+
       // Send current connection status immediately
       sendSSE("status", {
         connected: gatewayEvents.isConnected(),
-        hello: gatewayEvents.getHelloPayload(),
+        hello: publicHello(gatewayEvents.getHelloPayload()),
         ts: Date.now(),
       });
 
@@ -53,7 +60,7 @@ export async function GET() {
 
       // Connection lifecycle events
       const onConnected = (hello: unknown) => {
-        sendSSE("status", { connected: true, hello, ts: Date.now() });
+        sendSSE("status", { connected: true, hello: publicHello(hello), ts: Date.now() });
       };
 
       const onDisconnected = (info: unknown) => {
