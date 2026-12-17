@@ -156,6 +156,29 @@ describe("session requirement", () => {
     expect(res.status).toBe(401);
   });
 
+  it("serves root-level static assets without a session", async () => {
+    for (const path of ["/icon-512.png", "/favicon.svg", "/apple-touch-icon.png"]) {
+      expect(passedThrough(await middleware(request(path))), path).toBe(true);
+    }
+  });
+
+  it("does not treat an asset-like extension as public below the root", async () => {
+    // A dynamic segment can end in anything: `/api/agents/x.png` is agent
+    // "x.png", not a picture, and used to reach the Gateway unauthenticated.
+    const cases: Array<[string, string]> = [
+      ["GET", "/api/agents/x.json"],
+      ["DELETE", "/api/agents/x.png"],
+      ["PATCH", "/api/cron/jobs/job.svg"],
+      ["GET", "/api/status.json"],
+    ];
+    for (const [method, path] of cases) {
+      const res = await middleware(request(path, { method }));
+      expect(res.status, `${method} ${path}`).toBe(401);
+    }
+
+    expect((await middleware(request("/tasks/export.json"))).status).toBe(307);
+  });
+
   it("keeps /login and /api/auth/login reachable without a session", async () => {
     expect(passedThrough(await middleware(request("/login")))).toBe(true);
     expect(
