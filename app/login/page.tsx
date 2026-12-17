@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { motion } from "framer-motion";
 import { KeyRound, Loader2 } from "lucide-react";
+import { safeNextPath } from "@/src/lib/redirect";
 
 function LoginForm() {
   const router = useRouter();
@@ -32,10 +33,8 @@ function LoginForm() {
         return;
       }
 
-      // Only accept same-origin relative paths — never redirect off-site.
-      const next = searchParams.get("next");
-      const target = next?.startsWith("/") && !next.startsWith("//") ? next : "/";
-      router.replace(target);
+      // Only accept same-origin targets — never redirect off-site.
+      router.replace(safeNextPath(searchParams.get("next"), window.location.origin));
       router.refresh();
     } catch {
       setError("Could not reach the server");
