@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./public/screenshots/agent-grid-view.png" alt="ZIMZ Agent Grid" width="100%" />
+  <img src="./public/screenshots/control-room.png" alt="ZIMZ Control Room — every agent is a robot at its own desk" width="100%" />
 </p>
 
 <h1 align="center">Z I M Z</h1>
@@ -30,7 +30,7 @@ Built for operators who run OpenClaw on a VPS or homelab and want a clean overvi
 <p align="center">
   <img src="./public/screenshots/agent-grid-view.png" alt="Agent Grid — desktop view with 4 agents and detail bubble" width="48%" style="vertical-align: top;" />
   &nbsp;
-  <img src="./public/screenshots/live-map-sim.gif" alt="Office Map — animated state transitions in Live Map" width="48%" style="vertical-align: top;" />
+  <img src="./public/screenshots/control-room-focus.png" alt="Control Room — a selected robot turns to you, prompt panel open" width="48%" style="vertical-align: top;" />
 </p>
 
 <p align="center">
@@ -38,7 +38,7 @@ Built for operators who run OpenClaw on a VPS or homelab and want a clean overvi
 </p>
 
 <p align="center">
-  <sub>Left: Agent Grid with detail bubble &nbsp;·&nbsp; Right: Live Map animation with status transitions &nbsp;·&nbsp; Bottom: Mobile via iOS home button</sub>
+  <sub>Left: Agent Grid with detail bubble &nbsp;·&nbsp; Right: Control Room with a selected agent &nbsp;·&nbsp; Bottom: Mobile via iOS home button</sub>
 </p>
 
 ## Features
@@ -47,7 +47,9 @@ Built for operators who run OpenClaw on a VPS or homelab and want a clean overvi
 
 **Live Status** — Persistent WebSocket connection to the Gateway streams events (`agent`, `heartbeat`, `chat`, `presence`) via Server-Sent Events to the browser. Agent cards update in real-time without refresh.
 
-**Three Views** — Switch between Agent Grid (card layout with detail bubbles), Office Map (agents grouped by status zones with dissolve transitions), and Task Scheduler (cron jobs with create/edit/run/delete).
+**Control Room** — The start page: a full-screen 3D room where every agent is a robot at its own desk. The status shows in its lights and movement. Click a robot and it turns to you, ready for a prompt. Click it again and it goes back to work.
+
+**Three Views** — Switch between Control Room, Agent Grid (card layout with detail bubbles), and Task Scheduler (cron jobs with create/edit/run/delete).
 
 **Agent Bubble** — Click any agent card to open a detail overlay with two tabs: Info (current task, live log stream) and Settings (SOUL.md and MEMORY.md editor with live save via Gateway RPC, danger zone for deletion).
 
@@ -197,7 +199,9 @@ src/
     AgentGrid.tsx         # Card grid layout
     AgentCard.tsx         # Individual agent card
     AgentBubble.tsx       # Detail popup (Info + Settings tabs, file save)
-    OfficeMap.tsx         # Status zone map with dissolve transitions
+    OperatorStation.tsx   # One robot with desk, animations and status light
+    ViewTabs.tsx          # Switch between the views
+    control-room/         # Full-screen 3D view, prompt panel, agent keys
     AddAgentModal.tsx     # Agent registration modal
     TasksView.tsx         # Cron job scheduler with delivery options
     ConfirmDialog.tsx     # Reusable confirmation dialog

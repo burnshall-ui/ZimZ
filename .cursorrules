@@ -34,7 +34,7 @@ Code must be clean, maintainable and robust.
 4. **Gateway-ready:** Structure code so mock data can later be replaced by WebSocket data.
 
 ## UI Requirements
-- Agents displayed in a grid + alternative Office Map view.
+- 3D Control Room as the full-screen start page + alternative Agent Grid view.
 - Clicking an agent opens an "Agent Bubble" (popover/overlay).
 - Bubble has 2 tabs: "Info" (status/logs) and "Settings" (SOUL.md / MEMORY.md editors).
 - Settings tab includes a "Danger Zone" with a Delete Agent button (requires confirmation).
