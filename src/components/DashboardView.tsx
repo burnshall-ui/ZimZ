@@ -4,20 +4,16 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
-  Bot,
-  CalendarClock,
-  LayoutGrid,
-  Map,
   Sparkles,
   TerminalSquare,
   Wifi,
   WifiOff,
 } from "lucide-react";
 import AgentGrid from "@/src/components/AgentGrid";
-import OfficeMap from "@/src/components/OfficeMap";
 import AddAgentModal from "@/src/components/AddAgentModal";
 import TasksView from "@/src/components/TasksView";
 import ControlRoom from "@/src/components/control-room/ControlRoom";
+import ViewTabs, { type ViewMode } from "@/src/components/ViewTabs";
 import { useGatewayEvents } from "@/src/hooks/useGatewayEvents";
 import type { Agent } from "@/src/types/agent";
 
@@ -25,22 +21,9 @@ import type { Agent } from "@/src/types/agent";
 // Types
 // ──────────────────────────────────────────────
 
-type ViewMode = "grid" | "map" | "control" | "tasks";
-
 interface DashboardViewProps {
   agents: Agent[];
 }
-
-// ──────────────────────────────────────────────
-// Toggle config
-// ──────────────────────────────────────────────
-
-const viewTabs: { id: ViewMode; label: string; Icon: typeof LayoutGrid }[] = [
-  { id: "grid", label: "List View", Icon: LayoutGrid },
-  { id: "map", label: "Live Map", Icon: Map },
-  { id: "control", label: "Control Room", Icon: Bot },
-  { id: "tasks", label: "Tasks", Icon: CalendarClock },
-];
 
 // ──────────────────────────────────────────────
 // Status legend
@@ -58,7 +41,7 @@ const statusLegend = [
 // ──────────────────────────────────────────────
 
 export default function DashboardView({ agents: initialAgents }: DashboardViewProps) {
-  const [viewMode, setViewMode] = useState<ViewMode>("grid");
+  const [viewMode, setViewMode] = useState<ViewMode>("control");
   const [agents, setAgents] = useState<Agent[]>(initialAgents);
   const [showAddModal, setShowAddModal] = useState(false);
   const [gatewayError, setGatewayError] = useState<string | null>(null);
@@ -196,6 +179,18 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
     }
   }, []);
 
+  // The Control Room is the start page and takes the whole screen.
+  if (viewMode === "control") {
+    return (
+      <ControlRoom
+        agents={agents}
+        gatewayConnected={gatewayConnected}
+        gatewayError={gatewayError}
+        onViewChange={setViewMode}
+      />
+    );
+  }
+
   return (
     <div className="relative min-h-screen overflow-x-clip bg-slate-950 text-slate-100">
       {/* Background effects */}
@@ -217,30 +212,7 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
             </div>
 
             {/* ── View Toggle ── */}
-            <div className="flex shrink-0 items-center rounded-xl border border-slate-700 bg-slate-900/80 p-1">
-              {viewTabs.map(({ id, label, Icon }) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setViewMode(id)}
-                  className={`relative inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-medium transition-colors ${
-                    viewMode === id
-                      ? "text-cyan-200"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  {viewMode === id && (
-                    <motion.span
-                      layoutId="view-toggle-indicator"
-                      className="absolute inset-0 rounded-lg border border-cyan-500/30 bg-cyan-500/15"
-                      transition={{ type: "spring", stiffness: 500, damping: 30 }}
-                    />
-                  )}
-                  <Icon className="relative h-3.5 w-3.5" />
-                  <span className="relative hidden sm:inline">{label}</span>
-                </button>
-              ))}
-            </div>
+            <ViewTabs value={viewMode} onChange={setViewMode} />
           </div>
 
           <p className="max-w-2xl text-sm text-slate-300 md:text-base">
@@ -309,13 +281,7 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
         <section className="neon-panel rounded-2xl border border-slate-800 bg-slate-950/80 p-5 md:p-6">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-sm font-semibold uppercase tracking-[0.2em] text-cyan-200">
-              {viewMode === "grid"
-                ? "Agent Grid"
-                : viewMode === "map"
-                  ? "Office Map"
-                  : viewMode === "control"
-                    ? "Control Room"
-                    : "Task Scheduler"}
+              {viewMode === "grid" ? "Agent Grid" : "Task Scheduler"}
             </h2>
 
             {viewMode === "grid" ? (
@@ -329,14 +295,6 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
                   </span>
                 ))}
               </div>
-            ) : viewMode === "map" ? (
-              <p className="text-xs text-slate-500">
-                Real-time positions based on agent status
-              </p>
-            ) : viewMode === "control" ? (
-              <p className="text-xs text-slate-500">
-                Tap an operator to prompt its agent
-              </p>
             ) : (
               <p className="text-xs text-slate-500">
                 Create recurring jobs and assign them to agents
@@ -354,26 +312,6 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
                 transition={{ duration: 0.2 }}
               >
                 <AgentGrid agents={agents} onDeleteAgent={handleDeleteAgent} onSaveAgent={handleSaveAgent} />
-              </motion.div>
-            ) : viewMode === "map" ? (
-              <motion.div
-                key="map-view"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.2 }}
-              >
-                <OfficeMap agents={agents} onDeleteAgent={handleDeleteAgent} onSaveAgent={handleSaveAgent} />
-              </motion.div>
-            ) : viewMode === "control" ? (
-              <motion.div
-                key="control-view"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.2 }}
-              >
-                <ControlRoom agents={agents} />
               </motion.div>
             ) : (
               <motion.div

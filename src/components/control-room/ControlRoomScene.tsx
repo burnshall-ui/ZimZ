@@ -1,18 +1,20 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useRef, type RefObject } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef } from "react";
 import { Canvas, useThree, useFrame } from "@react-three/fiber";
-import { PMREMGenerator, Vector3, type PerspectiveCamera } from "three";
+import { Fog, PMREMGenerator, Vector3, type PerspectiveCamera } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import RoomShell from "./RoomShell";
 import { OperatorStation } from "@/src/components/OperatorStation";
 import {
   arcLayout,
-  fitCamera,
+  frameCamera,
   stationCorners,
   type ArcLayout,
+  type Frame,
   type Vec3,
 } from "@/src/lib/stationLayout";
+import { glideStep, restAt, type Glide } from "@/src/lib/glide";
 import type { Agent } from "@/src/types/agent";
 
 // ──────────────────────────────────────────────
@@ -41,7 +43,7 @@ function StudioEnvironment() {
 }
 
 // ──────────────────────────────────────────────
-// Camera + fog that keep every station in frame for the current aspect ratio
+// Camera + fog: the whole room, or a closer shot of the selected station
 // ──────────────────────────────────────────────
 
 const BACKGROUND = "#070d16";
@@ -53,31 +55,75 @@ function elevationFor(aspect: number): number {
   return 34;
 }
 
-function CameraRig({ points }: { points: Vec3[] }) {
-  const camera = useThree((state) => state.camera) as PerspectiveCamera;
+/** Matches the 1.2 s the operator needs to turn around. */
+const GLIDE_SECONDS = 0.5;
+
+/** Lower and closer than the overview, so the operator looks at you. */
+const FOCUS_ELEVATION = 20;
+
+interface CameraRigProps {
+  overview: Vec3[];
+  /** Corners of the selected station, or null for the whole room. */
+  focus: Vec3[] | null;
+  frame: Frame;
+}
+
+function CameraRig({ overview, focus, frame }: CameraRigProps) {
+  const fov = useThree((state) => (state.camera as PerspectiveCamera).fov);
   const width = useThree((state) => state.size.width);
   const height = useThree((state) => state.size.height);
-  const aspect = width && height ? width / height : 16 / 9;
 
-  const fit = useMemo(
-    () => fitCamera(points, aspect, camera.fov, elevationFor(aspect)),
-    [points, aspect, camera.fov],
-  );
+  const goal = useMemo(() => {
+    const canvas = { width, height };
+    const shot = focus
+      ? frameCamera(focus, canvas, frame, fov, FOCUS_ELEVATION, 1.12)
+      : frameCamera(overview, canvas, frame, fov, elevationFor(frame.width / Math.max(frame.height, 1)));
+    return [...shot.position, ...shot.target, ...shot.offset];
+  }, [overview, focus, frame, fov, width, height]);
 
-  useEffect(() => {
-    camera.position.set(...fit.position);
-    camera.lookAt(...fit.target);
-    camera.updateProjectionMatrix();
-  }, [camera, fit]);
+  // Current shot: position, target, view offset. Only the first frame and
+  // reduced motion jump, everything else glides.
+  const shot = useRef<Glide | null>(null);
+  const lastGoal = useRef<number[] | null>(null);
 
-  // Fog follows the camera distance, so the floor fades into the background
-  // instead of ending in a visible edge, whatever the agent count.
-  const distance = Math.hypot(
-    fit.position[0] - fit.target[0],
-    fit.position[1] - fit.target[1],
-    fit.position[2] - fit.target[2],
-  );
-  return <fog attach="fog" args={[BACKGROUND, distance * 0.95, distance * 2.1]} />;
+  useFrame(({ camera, scene, size }, dt) => {
+    if (lastGoal.current === goal) return;
+    const jump =
+      !shot.current || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    let glide =
+      jump || !shot.current
+        ? restAt(goal)
+        : glideStep(shot.current, goal, Math.min(dt, 0.08), GLIDE_SECONDS);
+    const settled = glide.value.every(
+      (value, i) =>
+        Math.abs(value - goal[i]) < (i < 6 ? 0.0005 : 0.25) &&
+        Math.abs(glide.velocity[i]) < (i < 6 ? 0.005 : 2),
+    );
+    if (settled) {
+      glide = restAt(goal);
+      lastGoal.current = goal;
+    }
+    shot.current = glide;
+    const next = glide.value;
+
+    const [px, py, pz, tx, ty, tz, ox, oy] = next;
+    const view = camera as PerspectiveCamera;
+    view.position.set(px, py, pz);
+    view.lookAt(tx, ty, tz);
+    view.setViewOffset(size.width, size.height, ox, oy, size.width, size.height);
+    view.updateMatrixWorld();
+
+    // Fog follows the camera distance, so the floor fades into the background
+    // instead of ending in a visible edge, whatever the agent count.
+    const distance = Math.hypot(px - tx, py - ty, pz - tz);
+    if (scene.fog instanceof Fog) {
+      scene.fog.near = distance * 0.95;
+      scene.fog.far = distance * 2.1;
+    }
+  });
+
+  return <fog attach="fog" args={[BACKGROUND, 5, 12]} />;
 }
 
 // ──────────────────────────────────────────────
@@ -115,16 +161,16 @@ function Floor({ layout }: { layout: ArcLayout }) {
 // Scene
 // ──────────────────────────────────────────────
 
-function NameTagAnchor({ label }: { label: RefObject<HTMLSpanElement | null> }) {
+/** Reports where the name tag belongs on screen, the owner of the tag moves it. */
+function NameTagAnchor({ onMove }: { onMove: (transform: string) => void }) {
   const point = useMemo(() => new Vector3(), []);
   const anchor = useRef<import("three").Group>(null);
   useFrame(({ camera, size }) => {
-    if (!label.current || !anchor.current) return;
+    if (!anchor.current) return;
     anchor.current.getWorldPosition(point).project(camera);
     const x = Math.round((point.x + 1) * size.width / 2);
     const y = Math.round((1 - point.y) * size.height / 2);
-    const css = "translate(" + x + "px," + y + "px) translate(-50%, -50%)";
-    if (label.current.style.transform !== css) label.current.style.transform = css;
+    onMove("translate(" + x + "px," + y + "px) translate(-50%, -50%)");
   });
   return <group ref={anchor} position={[0, 0.18, 0.45]} />;
 }
@@ -132,13 +178,19 @@ function NameTagAnchor({ label }: { label: RefObject<HTMLSpanElement | null> }) 
 interface ControlRoomSceneProps {
   agents: Agent[];
   selectedId: string | null;
+  /** Part of the canvas that stays free of HUD elements. */
+  frame: Frame;
   onSelect: (agentId: string) => void;
   onDeselect?: () => void;
 }
 
-export default function ControlRoomScene({ agents, selectedId, onSelect, onDeselect }: ControlRoomSceneProps) {
+export default function ControlRoomScene({ agents, selectedId, frame, onSelect, onDeselect }: ControlRoomSceneProps) {
   // Layout only changes with the number of agents, not with their status.
   const label = useRef<HTMLSpanElement>(null);
+  const moveLabel = useCallback((transform: string) => {
+    const tag = label.current;
+    if (tag && tag.style.transform !== transform) tag.style.transform = transform;
+  }, []);
   const selected = agents.find((a) => a.id === selectedId);
   const count = agents.length;
   const layout = useMemo(() => arcLayout(count), [count]);
@@ -150,6 +202,12 @@ export default function ControlRoomScene({ agents, selectedId, onSelect, onDesel
     );
     return [...stationCorners(layout.stations), ...ends];
   }, [layout]);
+
+  const selectedIndex = agents.findIndex((a) => a.id === selectedId);
+  const focus = useMemo(() => {
+    const station = layout.stations[selectedIndex];
+    return station ? stationCorners([station]) : null;
+  }, [layout, selectedIndex]);
 
   return (
     <div className="relative h-full w-full">
@@ -167,7 +225,7 @@ export default function ControlRoomScene({ agents, selectedId, onSelect, onDesel
         <directionalLight position={[-4, 2, -3]} color="#77bcff" intensity={1.8} />
         <directionalLight position={[4, 2, -4]} color="#ffad6e" intensity={1.1} />
 
-        <CameraRig points={points} />
+        <CameraRig overview={points} focus={focus} frame={frame} />
         <Floor layout={layout} />
         <RoomShell layout={layout} />
 
@@ -181,7 +239,7 @@ export default function ControlRoomScene({ agents, selectedId, onSelect, onDesel
                 position={placement.position}
                 rotation={[0, placement.rotationY, 0]}
               >
-                {selectedId === agent.id && <NameTagAnchor label={label} />}
+                {selectedId === agent.id && <NameTagAnchor onMove={moveLabel} />}
                 <OperatorStation agent={agent} selected={selectedId === agent.id} onSelect={onSelect} />
               </group>
             );

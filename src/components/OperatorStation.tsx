@@ -7,14 +7,8 @@ import { Canvas, useFrame, useLoader } from "@react-three/fiber";
 import { AnimationMixer, Color, Mesh, MeshStandardMaterial, Vector3, LoopOnce, type AnimationAction } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { chairYaw, focusStep, ramp } from "@/src/lib/stationFocus";
+import { agentStatus } from "@/src/lib/agentStatus";
 import type { Agent, AgentStatus } from "@/src/types/agent";
-
-const palette = {
-  working: "#19ecab",
-  collaborating: "#bb72ff",
-  waiting: "#ffab21",
-  idle: "#8497b2",
-} satisfies Record<AgentStatus, string>;
 
 type Props = {
   agent: Pick<Agent, "id" | "name" | "status">;
@@ -92,7 +86,7 @@ export function OperatorStation({ agent, onSelect, paused = false, selected = fa
   }, [signal]);
 
   useEffect(() => {
-    const tint = new Color(palette[agent.status]);
+    const tint = new Color(agentStatus[agent.status].color);
     signal.color.copy(tint);
     signal.emissive.copy(tint);
   }, [agent.status, signal]);
@@ -107,7 +101,7 @@ export function OperatorStation({ agent, onSelect, paused = false, selected = fa
     const listening = ramp((a.progress - 0.93) / 0.07);
     // Fade status changes even when the prompt panel is closed.
     const blend = still || mixer.time === 0 ? 1 : 1 - Math.exp(-elapsed * 17);
-    for (const status of Object.keys(palette) as AgentStatus[]) {
+    for (const status of Object.keys(agentStatus) as AgentStatus[]) {
       const base = a.base[status];
       const target = agent.status === status ? 1 : 0;
       const weight = a.weights[status] + (target - a.weights[status]) * blend;
@@ -156,11 +150,11 @@ export function OperatorStation({ agent, onSelect, paused = false, selected = fa
             <group key={sign}>
               <mesh position={[0.681 * sign, 0, 0]}>
                 <boxGeometry args={[0.018, 0.006, 1.56]} />
-                <meshBasicMaterial color={palette[agent.status]} toneMapped={false} />
+                <meshBasicMaterial color={agentStatus[agent.status].color} toneMapped={false} />
               </mesh>
               <mesh position={[0, 0, sign * 0.775]}>
                 <boxGeometry args={[1.37, 0.006, 0.018]} />
-                <meshBasicMaterial color={palette[agent.status]} toneMapped={false} />
+                <meshBasicMaterial color={agentStatus[agent.status].color} toneMapped={false} />
               </mesh>
             </group>
           ))}
@@ -190,7 +184,7 @@ export default function OperatorPreview(props: Props) {
       </div>
       <button type="button" disabled={!props.onSelect}
         onClick={() => props.onSelect?.(props.agent.id)}
-        style={{ padding: "12px 18px", color: palette[props.agent.status] }}>
+        style={{ padding: "12px 18px", color: agentStatus[props.agent.status].color }}>
         {props.agent.name} · {props.agent.status}
       </button>
     </section>

@@ -1,6 +1,6 @@
 // ──────────────────────────────────────────────
 // Agent status (derived from Gateway events)
-// working -> Dev Lab | collaborating -> Meeting Room | idle/waiting -> Lounge
+// Names and colors: src/lib/agentStatus.ts
 // ──────────────────────────────────────────────
 
 export type AgentStatus = "working" | "collaborating" | "idle" | "waiting";

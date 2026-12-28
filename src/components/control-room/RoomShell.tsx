@@ -5,7 +5,7 @@ import { BackSide, CanvasTexture, SRGBColorSpace } from "three";
 import type { ArcLayout } from "@/src/lib/stationLayout";
 
 // One baked floor map per layout, no lights or render loop for the markings.
-function floorMap(layout: ArcLayout, extent: number) {
+function floorMap(layout: ArcLayout, wall: number, extent: number) {
   const canvas = document.createElement("canvas");
   const size = layout.stations.length > 7 ? 2048 : 1024;
   canvas.width = canvas.height = size;
@@ -49,6 +49,13 @@ function floorMap(layout: ArcLayout, extent: number) {
     c.fillText(String(i + 1).padStart(2, "0"), 0, 0);
     c.restore();
   });
+  // Fade out past the wall, so no square edge shows from a steep camera.
+  const fade = c.createRadialGradient(0, 0, wall, 0, 0, extent);
+  fade.addColorStop(0, "#0000");
+  fade.addColorStop(1, "#000");
+  c.globalCompositeOperation = "destination-out";
+  c.fillStyle = fade;
+  c.fillRect(-extent, -extent, 2 * extent, 2 * extent);
   const map = new CanvasTexture(canvas);
   map.colorSpace = SRGBColorSpace;
   return map;
@@ -57,13 +64,13 @@ function floorMap(layout: ArcLayout, extent: number) {
 export default function RoomShell({ layout }: { layout: ArcLayout }) {
   const radius = layout.radius + 2.05;
   const width = radius + 1;
-  const map = useMemo(() => floorMap(layout, width), [layout, width]);
+  const map = useMemo(() => floorMap(layout, radius, width), [layout, radius, width]);
   useEffect(() => () => map.dispose(), [map]);
   return (
     <group>
       <mesh position={[0, -0.001, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[2 * width, 2 * width]} />
-        <meshStandardMaterial map={map} roughness={0.91} />
+        <meshStandardMaterial map={map} roughness={0.91} transparent />
       </mesh>
       <mesh position={[0, 0.32, 0]}>
         <cylinderGeometry args={[radius, radius, 0.64, 24, 1, true, Math.PI / 2, Math.PI]} />

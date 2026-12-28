@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Orbitron } from "next/font/google";
 import "./globals.css";
 
@@ -37,6 +37,12 @@ export const metadata: Metadata = {
   other: {
     "mobile-web-app-capable": "yes",
   },
+};
+
+// Lets the Control Room reach under the notch and the home bar.
+export const viewport: Viewport = {
+  viewportFit: "cover",
+  themeColor: "#070d16",
 };
 
 export default function RootLayout({

@@ -5,6 +5,7 @@ import {
   STATION_PITCH,
   arcLayout,
   fitCamera,
+  frameCamera,
   stationCorners,
   type Vec3,
 } from "@/src/lib/stationLayout";
@@ -125,5 +126,37 @@ describe("fitCamera", () => {
     const { position, target } = fitCamera(corners, 16 / 9, 40);
     expect(position[1]).toBeGreaterThan(target[1]);
     expect(position[2]).toBeGreaterThan(target[2]);
+  });
+});
+
+describe("frameCamera", () => {
+  const canvas = { width: 1600, height: 900 };
+
+  it.each([
+    ["full canvas", { x: 0, y: 0, width: 1600, height: 900 }],
+    ["panel on the right", { x: 0, y: 70, width: 1200, height: 740 }],
+    ["sheet at the bottom", { x: 0, y: 60, width: 1600, height: 350 }],
+  ])("keeps the stations inside the free part: %s", (_name, frame) => {
+    for (const n of [1, 3, 8]) {
+      const { stations } = arcLayout(n);
+      for (const set of [stations, stations.slice(-1)]) {
+        const points = stationCorners(set);
+        const { position, target, offset } = frameCamera(points, canvas, frame, 40);
+        for (const point of points) {
+          const { x, y } = project(point, position, target, 40, canvas.width / canvas.height);
+          const px = ((x + 1) / 2) * canvas.width - offset[0];
+          const py = ((1 - y) / 2) * canvas.height - offset[1];
+          expect(px).toBeGreaterThanOrEqual(frame.x);
+          expect(px).toBeLessThanOrEqual(frame.x + frame.width);
+          expect(py).toBeGreaterThanOrEqual(frame.y);
+          expect(py).toBeLessThanOrEqual(frame.y + frame.height);
+        }
+      }
+    }
+  });
+
+  it("stays finite when the HUD leaves no room", () => {
+    const shot = frameCamera(stationCorners(arcLayout(2).stations), canvas, { x: 0, y: 0, width: 0, height: 0 }, 40);
+    expect([...shot.position, ...shot.target, ...shot.offset].every(Number.isFinite)).toBe(true);
   });
 });

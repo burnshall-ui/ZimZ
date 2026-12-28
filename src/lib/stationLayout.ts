@@ -151,3 +151,45 @@ export function fitCamera(
     target,
   };
 }
+
+/** Part of the canvas that no HUD element covers, in CSS pixels. */
+export interface Frame {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface FramedCamera extends CameraFit {
+  /** For PerspectiveCamera.setViewOffset: moves the target to the frame centre. */
+  offset: [number, number];
+}
+
+/** Below this a frame is treated as larger, so the camera never flies off. */
+const MIN_FRAME = 120;
+
+/**
+ * Like fitCamera, but for a canvas that is partly covered. The points end up
+ * inside `frame` while the scene still fills the whole canvas behind the HUD.
+ */
+export function frameCamera(
+  points: Vec3[],
+  canvas: { width: number; height: number },
+  frame: Frame,
+  vfovDeg: number,
+  elevationDeg?: number,
+  margin?: number,
+): FramedCamera {
+  const width = Math.max(frame.width, MIN_FRAME);
+  const height = Math.max(frame.height, MIN_FRAME);
+  // The frame only gets its share of the field of view.
+  const tanV = Math.tan((vfovDeg * Math.PI) / 360) * (height / Math.max(canvas.height, 1));
+  const frameFov = (Math.atan(tanV) * 360) / Math.PI;
+  return {
+    ...fitCamera(points, width / height, frameFov, elevationDeg, margin),
+    offset: [
+      canvas.width / 2 - (frame.x + frame.width / 2),
+      canvas.height / 2 - (frame.y + frame.height / 2),
+    ],
+  };
+}
