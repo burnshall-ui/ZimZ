@@ -4,10 +4,11 @@
 
 import { Suspense, useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useLoader } from "@react-three/fiber";
-import { AnimationMixer, Color, Mesh, MeshStandardMaterial, Vector3, LoopOnce, type AnimationAction } from "three";
+import { AdditiveBlending, AnimationMixer, CanvasTexture, Color, Mesh, MeshBasicMaterial, MeshStandardMaterial, SRGBColorSpace, Vector3, LoopOnce, type AnimationAction } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { chairYaw, focusStep, ramp } from "@/src/lib/stationFocus";
 import { agentStatus } from "@/src/lib/agentStatus";
+import { statusLight } from "@/src/lib/statusLight";
 import type { Agent, AgentStatus } from "@/src/types/agent";
 
 type Props = {
@@ -19,21 +20,54 @@ type Props = {
 
 const modelPath = "/models/ZIMZ-Focus.glb";
 
-// Put multiple instances inside the SAME Canvas. Only Signal is per instance.
+// Top of the platform the station stands on: size, centre and height.
+const PLATFORM = { width: 1.37, depth: 1.55, z: -0.344, y: 0.085 };
+
+let poolTexture: CanvasTexture | null = null;
+
+/** Light on the platform, spreading from the chair base. Shared by all stations. */
+function lightPool() {
+  if (poolTexture) return poolTexture;
+  const canvas = document.createElement("canvas");
+  const scale = 256 / PLATFORM.depth;
+  canvas.width = Math.round(PLATFORM.width * scale);
+  canvas.height = 256;
+  const c = canvas.getContext("2d")!;
+  // The chair stands at the station origin, not in the middle of the platform.
+  c.translate(canvas.width / 2, canvas.height / 2 - PLATFORM.z * scale);
+  const light = c.createRadialGradient(0, 0, 0.2 * scale, 0, 0, 0.85 * scale);
+  light.addColorStop(0, "#ffffff");
+  light.addColorStop(0.18, "#ffffffb0");
+  light.addColorStop(0.5, "#ffffff40");
+  light.addColorStop(1, "#ffffff00");
+  c.fillStyle = light;
+  c.fillRect(-canvas.width, -canvas.height, 2 * canvas.width, 2 * canvas.height);
+  poolTexture = new CanvasTexture(canvas);
+  poolTexture.colorSpace = SRGBColorSpace;
+  return poolTexture;
+}
+
+// Put multiple instances inside the SAME Canvas. Only the status light is per instance.
 export function OperatorStation({ agent, onSelect, paused = false, selected = false }: Props) {
   const { scene, animations } = useLoader(GLTFLoader, modelPath);
-  const { root, mixer, signal } = useMemo(() => {
+  const { root, mixer, signal, pool } = useMemo(() => {
     const root = scene.clone(true);
     const mixer = new AnimationMixer(root);
+    // Tone mapping bleaches bright colors towards white, which made green and
+    // grey look the same. Without it the light has the exact status color.
     const signal = new MeshStandardMaterial({
-      emissiveIntensity: 1.55, roughness: 0.26, metalness: 0.08,
+      roughness: 0.26, metalness: 0.08, toneMapped: false,
+    });
+    const pool = new MeshBasicMaterial({
+      map: lightPool().clone(), transparent: true, blending: AdditiveBlending,
+      depthWrite: false, toneMapped: false,
     });
     root.traverse((node) => {
       if (!(node instanceof Mesh)) return;
       const local = (m: MeshStandardMaterial) => m.name === "Signal" ? signal : m;
       node.material = Array.isArray(node.material) ? node.material.map(local) : local(node.material);
     });
-    return { root, mixer, signal };
+    return { root, mixer, signal, pool };
   }, [scene]);
 
   const animation = useRef<{
@@ -83,13 +117,17 @@ export function OperatorStation({ agent, onSelect, paused = false, selected = fa
   }, [root, mixer, animations]);
   useEffect(() => () => {
     signal.dispose();
-  }, [signal]);
+    pool.map?.dispose();
+    pool.dispose();
+  }, [signal, pool]);
 
   useEffect(() => {
     const tint = new Color(agentStatus[agent.status].color);
-    signal.color.copy(tint);
+    // Little of the color reflects room light, otherwise it washes out again.
+    signal.color.copy(tint).multiplyScalar(0.15);
     signal.emissive.copy(tint);
-  }, [agent.status, signal]);
+    pool.color.copy(tint);
+  }, [agent.status, signal, pool]);
 
   useFrame(({ camera }, dt) => {
     const a = animation.current;
@@ -122,10 +160,13 @@ export function OperatorStation({ agent, onSelect, paused = false, selected = fa
       camera.getWorldPosition(a.cameraPoint);
       root.worldToLocal(a.cameraPoint);
       a.swivel.rotation.set(0, chairYaw(a.cameraPoint.x, a.cameraPoint.z, a.progress), 0);
+      // The chair rolls back from the desk while it turns. Its light goes along,
+      // but never leaves the platform, so the picture moves and not the plane.
+      if (pool.map) pool.map.offset.y = a.swivel.position.z / PLATFORM.depth;
     }
-    signal.emissiveIntensity = agent.status === "waiting" && !still
-      ? 1.4 + 0.6 * Math.sin(mixer.time * Math.PI)
-      : agent.status === "idle" ? 0.45 : 1.55;
+    const light = statusLight(agent.status, mixer.time, still);
+    signal.emissiveIntensity = light.lamp;
+    pool.opacity = light.pool;
   });
 
   return (
@@ -144,6 +185,9 @@ export function OperatorStation({ agent, onSelect, paused = false, selected = fa
       }}
     >
       <primitive object={root} dispose={null} />
+      <mesh material={pool} position={[0, PLATFORM.y, PLATFORM.z]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[PLATFORM.width, PLATFORM.depth]} />
+      </mesh>
       {selected && (
         <group position={[0, 0.081, -0.344]}>
           {[-1, 1].map((sign) => (
