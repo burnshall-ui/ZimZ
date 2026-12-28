@@ -9,6 +9,7 @@ import PromptPanel from "@/src/components/control-room/PromptPanel";
 import SceneBoundary from "@/src/components/control-room/SceneBoundary";
 import ViewTabs, { type ViewMode } from "@/src/components/ViewTabs";
 import type { LiveReply } from "@/src/lib/agentChat";
+import type { Approval } from "@/src/lib/approvalEvents";
 import { agentStatus } from "@/src/lib/agentStatus";
 import type { Frame } from "@/src/lib/stationLayout";
 import type { Partner } from "@/src/lib/teamwork";
@@ -30,6 +31,8 @@ interface ControlRoomProps {
   agents: Agent[];
   /** Agents in a talk, and with whom. */
   partners: Map<string, Partner | null>;
+  approvals: Approval[];
+  onDecided: (approvalId: string) => void;
   gatewayConnected: boolean;
   gatewayError: string | null;
   replies: Map<string, LiveReply>;
@@ -39,6 +42,8 @@ interface ControlRoomProps {
 export default function ControlRoom({
   agents,
   partners,
+  approvals,
+  onDecided,
   gatewayConnected,
   gatewayError,
   replies,
@@ -52,6 +57,7 @@ export default function ControlRoom({
 
   const names = Object.fromEntries(agents.map((a) => [a.id, a.name]));
   const statusText = (agent: Agent) => {
+    if (agent.status === "waiting") return "Waiting for you";
     const partner = partners.get(agent.id);
     return agent.status === "collaborating" && partner
       ? `Talking to ${names[partner.id] ?? partner.id}`
@@ -174,6 +180,8 @@ export default function ControlRoom({
                   agent={selected}
                   status={statusText(selected)}
                   names={names}
+                  approvals={approvals.filter((a) => a.agentId === selected.id)}
+                  onDecided={onDecided}
                   live={replies.get(selected.id)}
                   connected={gatewayConnected}
                   message={drafts[selected.id] ?? ""}

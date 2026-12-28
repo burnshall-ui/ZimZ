@@ -6,6 +6,7 @@ import {
   focusStep,
   isSpeaking,
   nearestTurn,
+  raiseStep,
   ramp,
 } from "../src/lib/stationFocus";
 import { arcLayout, fitCamera, stationCorners } from "../src/lib/stationLayout";
@@ -76,5 +77,18 @@ describe("talking to a colleague", () => {
     }
     expect(isSpeaking("asks", 0)).toBe(true);
     expect(isSpeaking("answers", QUESTION_SECONDS)).toBe(true);
+  });
+});
+
+describe("asking for a decision", () => {
+  it("keeps the arm up until the answer, then lowers it", () => {
+    let raised = 0;
+    for (let i = 0; i < 60; i++) raised = raiseStep(raised, true, 1 / 60, false);
+    expect(raised).toBe(1);
+    for (let i = 0; i < 600; i++) raised = raiseStep(raised, true, 1 / 60, false);
+    expect(raised).toBe(1);
+    for (let i = 0; i < 60; i++) raised = raiseStep(raised, false, 1 / 60, false);
+    expect(raised).toBe(0);
+    expect(raiseStep(0, true, 0, true)).toBe(1);
   });
 });

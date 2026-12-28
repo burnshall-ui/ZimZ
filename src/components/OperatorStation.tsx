@@ -6,7 +6,7 @@ import { Suspense, useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useLoader } from "@react-three/fiber";
 import { AdditiveBlending, AnimationMixer, CanvasTexture, Color, Mesh, MeshBasicMaterial, MeshStandardMaterial, SRGBColorSpace, Vector3, LoopOnce, type AnimationAction } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { chairShare, chairTarget, focusStep, isSpeaking, nearestTurn, ramp } from "@/src/lib/stationFocus";
+import { chairShare, chairTarget, focusStep, isSpeaking, nearestTurn, raiseStep, ramp } from "@/src/lib/stationFocus";
 import { agentStatus } from "@/src/lib/agentStatus";
 import { statusLight } from "@/src/lib/statusLight";
 import type { Agent, AgentStatus } from "@/src/types/agent";
@@ -78,6 +78,8 @@ export function OperatorStation({ agent, onSelect, paused = false, selected = fa
     turn: AnimationAction;
     listen: AnimationAction;
     talk: AnimationAction;
+    raise: AnimationAction;
+    ask: AnimationAction;
     swivel: ReturnType<typeof root.getObjectByName>;
     lookAt: Vector3;
     /** Chair angle towards the camera or the colleague, glides between them. */
@@ -85,6 +87,8 @@ export function OperatorStation({ agent, onSelect, paused = false, selected = fa
     /** 0 listens, 1 speaks. */
     speech: number;
     talkSeconds: number;
+    /** 0 hands down, 1 arm fully raised. */
+    raised: number;
     progress: number;
     weights: Record<AgentStatus, number>;
   } | null>(null);
@@ -113,9 +117,14 @@ export function OperatorStation({ agent, onSelect, paused = false, selected = fa
       idle: action("idle"),
       collaborating: action("collaborating"),
     };
+    // Like "turn", its time follows the arm and not the clock.
+    const raise = action("raise").setLoop(LoopOnce, 1);
+    raise.clampWhenFinished = true;
+    raise.paused = true;
     animation.current = {
-      base, turn, listen: action("listen"), talk: action("talk"), swivel: root.getObjectByName("Swivel"),
-      lookAt: new Vector3(), aim: 0, speech: 0, talkSeconds: 0, progress: 0,
+      base, turn, listen: action("listen"), talk: action("talk"),
+      raise, ask: action("ask"), swivel: root.getObjectByName("Swivel"),
+      lookAt: new Vector3(), aim: 0, speech: 0, talkSeconds: 0, raised: 0, progress: 0,
       weights: { working: 0, idle: 0, waiting: 0, collaborating: 0 },
     };
     return () => {
@@ -144,8 +153,13 @@ export function OperatorStation({ agent, onSelect, paused = false, selected = fa
     const still = paused || reduced.current;
     const elapsed = Math.min(dt, 0.08);
     // The operator in front of the screen comes first, then the colleague.
-    const talking = !selected && talksTo !== undefined;
-    a.progress = focusStep(a.progress, selected || talking, elapsed, still);
+    // Waiting for a decision beats both: it turns to you on its own, raises an
+    // arm and stays like that until you have answered.
+    const asking = agent.status === "waiting";
+    const talking = !selected && !asking && talksTo !== undefined;
+    const engaged = selected || asking || talking || a.raised > 0;
+    a.progress = focusStep(a.progress, engaged, elapsed, still);
+    a.raised = raiseStep(a.raised, asking && a.progress === 1, elapsed, still);
     const facing = ramp(a.progress / 0.16);
     const listening = ramp((a.progress - 0.93) / 0.07);
     // Fade status changes even when the prompt panel is closed.
@@ -167,10 +181,20 @@ export function OperatorStation({ agent, onSelect, paused = false, selected = fa
     a.talkSeconds = talksTo ? a.talkSeconds + elapsed : 0;
     const speaks = talking && role !== undefined && isSpeaking(role, a.talkSeconds);
     a.speech += ((speaks ? 1 : 0) - a.speech) * (still ? 1 : 1 - Math.exp(-elapsed * 5));
-    a.listen.setEffectiveWeight(listening * (1 - a.speech));
+    // Clips join exactly at both ends, the short fades only hide the breathing.
+    const lifted = ramp(a.raised / 0.12);
+    const held = ramp((a.raised - 0.94) / 0.06);
+    const seated = listening * (1 - lifted);
+    a.raise.enabled = lifted > 0 && held < 1;
+    a.raise.time = a.raise.getClip().duration * a.raised;
+    a.raise.setEffectiveWeight(listening * lifted * (1 - held));
+    a.ask.enabled = held > 0;
+    if (!a.ask.enabled || still) a.ask.time = 0;
+    a.ask.setEffectiveWeight(listening * lifted * held);
+    a.listen.setEffectiveWeight(seated * (1 - a.speech));
     a.talk.enabled = listening > 0 && a.speech > 0.001;
     if (!a.talk.enabled || still) a.talk.time = 0;
-    a.talk.setEffectiveWeight(listening * a.speech);
+    a.talk.setEffectiveWeight(seated * a.speech);
     mixer.update(still ? 0 : elapsed);
 
     if (a.swivel) {
@@ -178,7 +202,7 @@ export function OperatorStation({ agent, onSelect, paused = false, selected = fa
       else camera.getWorldPosition(a.lookAt);
       root.worldToLocal(a.lookAt);
       // While turning back keep the last direction, the talk may be over already.
-      if (selected || talking) {
+      if (selected || asking || talking) {
         const target = chairTarget(a.lookAt.x, a.lookAt.z);
         if (a.progress < 0.2) a.aim = talking ? nearestTurn(target, 0) : target;
         else a.aim += (nearestTurn(target, a.aim) - a.aim) * (still ? 1 : 1 - Math.exp(-elapsed * 4));

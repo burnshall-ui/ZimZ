@@ -16,7 +16,7 @@ describe("statusLight", () => {
   });
 
   it("only moves while waiting, and not with reduced motion", () => {
-    expect(statusLight("waiting", 0.5, false)).not.toEqual(statusLight("waiting", 1.5, false));
+    expect(statusLight("waiting", 0.4, false).pool).toBeGreaterThan(statusLight("waiting", 1.2, false).pool * 2);
     expect(statusLight("waiting", 0.5, true)).toEqual(statusLight("waiting", 1.5, true));
     expect(statusLight("working", 0.5, false)).toEqual(statusLight("working", 1.5, false));
   });

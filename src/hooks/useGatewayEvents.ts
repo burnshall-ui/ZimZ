@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import type { AgentStatus } from "@/src/types/agent";
 import { applyChatEvent, chatEventStatus, type ChatMessage, type LiveReply } from "@/src/lib/agentChat";
-import { parseApprovalEvent } from "@/src/lib/approvalEvents";
+import { parseApprovalEvent, type Approval } from "@/src/lib/approvalEvents";
 import { applyTeamEvent, confirmAnswer, partnersOf, possibleAnswer, type Talk } from "@/src/lib/teamwork";
 
 // ──────────────────────────────────────────────
@@ -26,7 +26,8 @@ interface ConnectionStatus {
 
 interface AgentStatusUpdate {
   agentId: string;
-  status: AgentStatus;
+  /** Left out when an event says nothing about it. */
+  status?: AgentStatus;
   task?: string;
   log?: string;
 }
@@ -71,8 +72,31 @@ export function useGatewayEvents() {
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const connectRef = useRef<() => void>(() => {});
-  // Open approvals: approval id → agent id, so *.resolved finds its agent.
-  const pendingApprovalsRef = useRef<Map<string, string>>(new Map());
+  // What waits for a decision. Settled ids are kept, so a slower list request
+  // cannot bring back something that has been answered in the meantime.
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  const settledRef = useRef<Set<string>>(new Set());
+  const addApprovals = useCallback((incoming: Approval[]) => {
+    setApprovals((prev) => {
+      const fresh = incoming.filter(
+        (a) => !settledRef.current.has(a.id) && !prev.some((known) => known.id === a.id),
+      );
+      return fresh.length > 0 ? [...prev, ...fresh] : prev;
+    });
+  }, []);
+  const dropApproval = useCallback((id: string) => {
+    settledRef.current.add(id);
+    setApprovals((prev) => (prev.some((a) => a.id === id) ? prev.filter((a) => a.id !== id) : prev));
+  }, []);
+  const loadApprovals = useCallback(async () => {
+    try {
+      const res = await fetch("/api/approvals");
+      const data = (await res.json()) as { approvals?: Approval[] };
+      if (res.ok && data.approvals) addApprovals(data.approvals);
+    } catch {
+      // New requests still arrive as events.
+    }
+  }, [addApprovals]);
 
   /** Parse agent-related events and derive status updates */
   const processGatewayEvent = useCallback((evt: GatewaySSEEvent) => {
@@ -81,37 +105,19 @@ export function useGatewayEvents() {
     const payload = evt.payload as Record<string, unknown> | null;
     if (!payload) return;
 
-    // Approvals carry the agent inside `request` and are resolved by id only,
-    // so they are handled before the generic agentId lookup below.
     const approval = parseApprovalEvent(evt.event, payload);
     if (approval) {
-      const time = new Date().toLocaleTimeString();
-      let approvalUpdate: AgentStatusUpdate | null = null;
-      if (approval.kind === "requested") {
-        pendingApprovalsRef.current.set(approval.approvalId, approval.agentId);
-        approvalUpdate = {
-          agentId: approval.agentId,
-          status: "waiting",
-          task: approval.summary,
-          log: `[${time}] approval requested`,
-        };
+      if (approval.kind === "resolved") {
+        dropApproval(approval.approvalId);
       } else {
-        const owner = pendingApprovalsRef.current.get(approval.approvalId);
-        pendingApprovalsRef.current.delete(approval.approvalId);
-        // The run continues (or stops) after the decision; lifecycle events
-        // take it from there.
-        if (owner) {
-          approvalUpdate = {
-            agentId: owner,
-            status: "working",
-            task: "Approval resolved",
-            log: `[${time}] approval resolved`,
-          };
-        }
-      }
-      if (approvalUpdate) {
-        const next = approvalUpdate;
-        setAgentUpdates((prev) => new Map(prev).set(next.agentId, next));
+        const { approval: request } = approval;
+        addApprovals([request]);
+        setAgentUpdates((prev) =>
+          new Map(prev).set(request.agentId, {
+            agentId: request.agentId,
+            log: `[${new Date().toLocaleTimeString()}] approval requested: ${request.action.slice(0, 80)}`,
+          }),
+        );
       }
       return;
     }
@@ -212,7 +218,7 @@ export function useGatewayEvents() {
         return next;
       });
     }
-  }, [updateTalks]);
+  }, [updateTalks, addApprovals, dropApproval]);
 
   /** Connect to the SSE endpoint */
   const connect = useCallback(() => {
@@ -225,6 +231,7 @@ export function useGatewayEvents() {
       try {
         const data = JSON.parse(e.data) as ConnectionStatus;
         setGatewayConnected(data.connected);
+        if (data.connected) void loadApprovals();
       } catch {
         // ignore parse errors
       }
@@ -253,6 +260,7 @@ export function useGatewayEvents() {
       // Events may be missed from here on. The history fills the gap on reconnect.
       setReplies(new Map());
       updateTalks([]);
+      setApprovals([]);
       eventSourceRef.current = null;
       es.close();
 
@@ -264,7 +272,7 @@ export function useGatewayEvents() {
         }, 5000);
       }
     };
-  }, [processGatewayEvent, updateTalks]);
+  }, [processGatewayEvent, updateTalks, loadApprovals]);
 
   useEffect(() => {
     // Keep the ref in sync with the latest connect callback
@@ -303,5 +311,7 @@ export function useGatewayEvents() {
     getAgentUpdate,
     replies,
     partners,
+    approvals,
+    dropApproval,
   };
 }

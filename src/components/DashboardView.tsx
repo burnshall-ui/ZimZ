@@ -15,6 +15,7 @@ import TasksView from "@/src/components/TasksView";
 import ControlRoom from "@/src/components/control-room/ControlRoom";
 import ViewTabs, { type ViewMode } from "@/src/components/ViewTabs";
 import { useGatewayEvents } from "@/src/hooks/useGatewayEvents";
+import { withApprovals } from "@/src/lib/approvalEvents";
 import { withTeamwork } from "@/src/lib/teamwork";
 import type { Agent } from "@/src/types/agent";
 
@@ -48,7 +49,8 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
   const [gatewayError, setGatewayError] = useState<string | null>(null);
 
   // Live Gateway events
-  const { gatewayConnected, getAgentUpdate, replies, partners } = useGatewayEvents();
+  const { gatewayConnected, getAgentUpdate, replies, partners, approvals, dropApproval } =
+    useGatewayEvents();
 
   // Track which updates have already been applied to avoid duplicate logs
   const appliedUpdatesRef = useRef<Record<string, unknown>>({});
@@ -180,7 +182,7 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
     }
   }, []);
 
-  const shownAgents = withTeamwork(agents, partners);
+  const shownAgents = withApprovals(withTeamwork(agents, partners), approvals);
 
   // The Control Room is the start page and takes the whole screen.
   if (viewMode === "control") {
@@ -188,6 +190,8 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
       <ControlRoom
         agents={shownAgents}
         partners={partners}
+        approvals={approvals}
+        onDecided={dropApproval}
         gatewayConnected={gatewayConnected}
         gatewayError={gatewayError}
         replies={replies}

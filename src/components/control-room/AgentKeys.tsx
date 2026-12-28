@@ -37,7 +37,7 @@ export default function AgentKeys({ agents, statusText, selectedId, onToggle }: 
               >
                 <span
                   aria-hidden="true"
-                  className="block h-1"
+                  className={`block h-1 ${agent.status === "waiting" ? "motion-safe:animate-pulse" : ""}`}
                   style={{
                     backgroundColor: color,
                     boxShadow: agent.status === "idle" ? undefined : `0 0 12px ${color}`,

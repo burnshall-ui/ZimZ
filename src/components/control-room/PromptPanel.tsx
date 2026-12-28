@@ -2,8 +2,10 @@
 
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Loader2, Send, X } from "lucide-react";
+import ApprovalCard from "@/src/components/control-room/ApprovalCard";
 import Conversation from "@/src/components/control-room/Conversation";
 import { useAgentChat } from "@/src/hooks/useAgentChat";
+import type { Approval } from "@/src/lib/approvalEvents";
 import type { LiveReply } from "@/src/lib/agentChat";
 import { MAX_PROMPT_CHARS } from "@/src/lib/agentPrompt";
 import { agentStatus } from "@/src/lib/agentStatus";
@@ -19,6 +21,9 @@ interface PromptPanelProps {
   status: string;
   /** Agent id to name, for questions that came from a colleague. */
   names: Record<string, string>;
+  /** What this agent waits for, oldest first. */
+  approvals: Approval[];
+  onDecided: (approvalId: string) => void;
   /** Reply that is coming in right now, or the last one that did. */
   live: LiveReply | undefined;
   connected: boolean;
@@ -31,6 +36,8 @@ export default function PromptPanel({
   agent,
   status,
   names,
+  approvals,
+  onDecided,
   live,
   connected,
   message,
@@ -101,8 +108,14 @@ export default function PromptPanel({
         </button>
       </header>
 
-      {agent.status === "waiting" && agent.currentTask && (
-        <p className="shrink-0 text-sm text-amber-200 compact:order-2">{agent.currentTask}</p>
+      {approvals.length > 0 && (
+        <ApprovalCard
+          key={approvals[0].id}
+          agentName={agent.name}
+          approval={approvals[0]}
+          more={approvals.length - 1}
+          onDecided={onDecided}
+        />
       )}
 
       <Conversation

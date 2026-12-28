@@ -27,6 +27,13 @@ export function nearestTurn(target: number, current: number) {
   return target - full * Math.round((target - current) / full);
 }
 
+/** Raising the arm, once the agent faces you, and lowering it after your decision. */
+export function raiseStep(previous: number, up: boolean, dt: number, still: boolean) {
+  if (still) return up ? 1 : 0;
+  const delta = Math.min(0.08, Math.max(0, dt)) / 0.8;
+  return Math.min(1, Math.max(0, previous + (up ? delta : -delta)));
+}
+
 /** Seconds the asking agent speaks before the other one answers. */
 export const QUESTION_SECONDS = 3.2;
 

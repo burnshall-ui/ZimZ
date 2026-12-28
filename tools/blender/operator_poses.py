@@ -1,9 +1,10 @@
-"""Give the operator a proper listening pose and a talking gesture.
+"""Give the operator a proper listening pose, a talking gesture and a raised arm.
 
 In the original clips the hands hang in the air above the thighs. This rewrites
 "turn" and "listen" in the exported GLB, so the robot turns around, leans in and
 rests its forearms on its thighs. It also adds the clip "talk": one hand on the
-knee, the other one speaks. Geometry, materials and all other clips stay byte
+knee, the other one speaks. "raise" and "ask" are for an agent that needs the
+operator: it lifts an arm like in school and keeps it up. Geometry, materials and all other clips stay byte
 for byte the same. Run it again after every new export from Blender:
 
     blender -b --python-exit-code 1 -P tools/blender/operator_poses.py -- in.glb out.glb
@@ -22,6 +23,7 @@ from mathutils import Matrix, Quaternion, Vector
 
 LEAN = 19.0  # degrees the upper body leans in
 TALK_LEAN = 11.0  # more upright while talking
+RAISE_LEAN = 2.0  # straight up with the arm raised
 LOOK = 0.95  # share of the lean the neck takes back, so the face stays on you
 BREATH = 0.8  # degrees the lean moves with each breath while listening
 MARK = "operatorPoses"
@@ -45,6 +47,31 @@ def talk_arms(t):
             fingers=(-0.15 + 0.35 * beat, 1, 0.30 + 0.18 * accent),
             back=(0.85, -0.1, -0.55),
             curl=-0.16 - 0.10 * accent,
+        ),
+    }
+
+
+KNEE = dict(wrist=(0.126, 0.322, 0.684), pole=(0.75, -0.6, -0.15), fingers=(-0.06, 1, -0.19), back=(0.08, 0.19, 1), curl=-0.15)
+
+
+def mix(a, b, t):
+    return tuple(x + (y - x) * t for x, y in zip(a, b))
+
+
+def raised_arms(up, wave=0.0):
+    """`up` goes from the listening pose (0) to the arm fully raised (1)."""
+    start, top = LISTEN["R"], (0.285 + 0.055 * wave, 0.03, 1.475 - 0.012 * abs(wave))
+    # In an arc past the outside of the shoulder, never through chest or face.
+    outside = (0.50, 0.50, 1.02)
+    wrist = mix(mix(start["wrist"], outside, up), mix(outside, top, up), up)
+    return {
+        "L": {k: (mix(LISTEN["L"][k], KNEE[k], up) if k != "curl" else LISTEN["L"][k] + (KNEE[k] - LISTEN["L"][k]) * up) for k in KNEE},
+        "R": dict(
+            wrist=wrist,
+            pole=mix(start["pole"], (1, -0.25, 0.1), up),
+            fingers=mix(start["fingers"], (0.10 + 0.30 * wave, 0.05, 1), up),
+            back=mix(start["back"], (-0.6, -0.8, 0.05), up),
+            curl=start["curl"] + (-0.06 - start["curl"]) * up,
         ),
     }
 
@@ -258,13 +285,23 @@ def main():
     reach = lambda t: smooth((t - REACH_START) / (REACH_END - REACH_START))
     breath = lambda t: BREATH * math.sin(2 * math.pi * t)
     # Before "listen" changes, because the new clip starts from its original keys.
-    glb.copy_clip("listen", "talk")
+    for name in ("talk", "raise", "ask"):
+        glb.copy_clip("listen", name)
     nod = lambda t: 2.0 * math.sin(4 * math.pi * t)
     rewrite(glb, "talk", lambda t, base: pose(base, 1.0, TALK_LEAN + breath(t), talk_arms(t), nod(t)), own_data=True)
+    # The parts of an arm are not linked in the model. Fading from the knee to
+    # above the head would squash it, so the way up is a clip of its own.
+    upright = lambda t: LEAN + (RAISE_LEAN - LEAN) * smooth(t)
+    first = {}  # both clips use one frame of the original, so they join exactly
+    still = lambda base: first.setdefault("base", base)
+    rewrite(glb, "raise", lambda t, base: pose(still(base), 1.0, upright(t), raised_arms(smooth(t))), own_data=True)
+    # Two small waves in the middle of the loop, calm at both ends.
+    wave = lambda t: math.sin(math.pi * t) ** 2 * math.sin(6 * math.pi * t)
+    rewrite(glb, "ask", lambda t, base: pose(still(base), 1.0, RAISE_LEAN + 0.6 * math.sin(2 * math.pi * t), raised_arms(1.0, wave(t))), own_data=True)
     rewrite(glb, "turn", lambda t, base: pose(base, reach(t), LEAN))
     # One calm breath per loop. Starts at 0, where "turn" hands over.
     rewrite(glb, "listen", lambda t, base: pose(base, 1.0, LEAN + breath(t)))
-    extras[MARK] = 2
+    extras[MARK] = 3
     glb.save(target)
     print("written", target)
 
