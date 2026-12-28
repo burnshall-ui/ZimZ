@@ -16,6 +16,9 @@ type SendState =
 
 interface PromptPanelProps {
   agent: Agent;
+  status: string;
+  /** Agent id to name, for questions that came from a colleague. */
+  names: Record<string, string>;
   /** Reply that is coming in right now, or the last one that did. */
   live: LiveReply | undefined;
   connected: boolean;
@@ -26,6 +29,8 @@ interface PromptPanelProps {
 
 export default function PromptPanel({
   agent,
+  status,
+  names,
   live,
   connected,
   message,
@@ -35,7 +40,7 @@ export default function PromptPanel({
   const chat = useAgentChat(agent.id, live, connected);
   const list = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<SendState>({ kind: "idle" });
-  const { label, color } = agentStatus[agent.status];
+  const { color } = agentStatus[agent.status];
   const trimmed = message.trim();
   const tooLong = trimmed.length > MAX_PROMPT_CHARS;
 
@@ -84,7 +89,7 @@ export default function PromptPanel({
         <h3 className="min-w-0 truncate text-lg font-semibold text-slate-100">{agent.name}</h3>
         <p className="inline-flex shrink-0 items-center gap-2 text-xs font-medium" style={{ color }}>
           <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
-          {label}
+          {status}
         </p>
         <button
           type="button"
@@ -102,6 +107,7 @@ export default function PromptPanel({
 
       <Conversation
         agentName={agent.name}
+        names={names}
         messages={chat.messages}
         loading={chat.loading}
         thinking={chat.thinking}

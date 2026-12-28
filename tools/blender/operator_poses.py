@@ -1,11 +1,12 @@
-"""Give the operator a proper listening pose.
+"""Give the operator a proper listening pose and a talking gesture.
 
 In the original clips the hands hang in the air above the thighs. This rewrites
-only "turn" and "listen" in the exported GLB: the robot turns around, leans in
-and rests its forearms on its thighs. Geometry, materials and all other clips
-stay byte for byte the same. Run it again after every new export from Blender:
+"turn" and "listen" in the exported GLB, so the robot turns around, leans in and
+rests its forearms on its thighs. It also adds the clip "talk": one hand on the
+knee, the other one speaks. Geometry, materials and all other clips stay byte
+for byte the same. Run it again after every new export from Blender:
 
-    blender -b --python-exit-code 1 -P tools/blender/listen_pose.py -- in.glb out.glb
+    blender -b --python-exit-code 1 -P tools/blender/operator_poses.py -- in.glb out.glb
 
 Works on the raw file because the glTF importer would resample every clip.
 Coordinates below are Blender's: x right, y forward (towards the desk), z up,
@@ -20,15 +21,34 @@ import sys
 from mathutils import Matrix, Quaternion, Vector
 
 LEAN = 19.0  # degrees the upper body leans in
+TALK_LEAN = 11.0  # more upright while talking
 LOOK = 0.95  # share of the lean the neck takes back, so the face stays on you
 BREATH = 0.8  # degrees the lean moves with each breath while listening
-MARK = "listenPose"
+MARK = "operatorPoses"
 
 # Mirrored for the left arm: wrist, elbow direction, fingers, back of the hand.
 LISTEN = {
     "L": dict(wrist=(0.066, 0.475, 0.724), pole=(0.62, -0.35, -1), fingers=(-0.52, 1, -0.30), back=(0.75, 0.25, 0.75), curl=-0.55),
     "R": dict(wrist=(0.066, 0.462, 0.744), pole=(0.62, -0.35, -1), fingers=(-0.60, 1, -0.34), back=(0.75, 0.25, 0.80), curl=-0.62),
 }
+
+
+def talk_arms(t):
+    """Left hand rests on the knee, the right one draws an open, calm gesture."""
+    beat = math.sin(2 * math.pi * t)
+    accent = math.sin(4 * math.pi * t)
+    return {
+        "L": dict(wrist=(0.126, 0.322, 0.684), pole=(0.75, -0.6, -0.15), fingers=(-0.06, 1, -0.19), back=(0.08, 0.19, 1), curl=-0.15),
+        "R": dict(
+            wrist=(0.215 + 0.045 * beat, 0.425 + 0.02 * accent, 0.90 + 0.035 * accent),
+            pole=(0.7, -0.5, -0.9),
+            fingers=(-0.15 + 0.35 * beat, 1, 0.30 + 0.18 * accent),
+            back=(0.85, -0.1, -0.55),
+            curl=-0.16 - 0.10 * accent,
+        ),
+    }
+
+
 # Share of the turn in which the hands go from the keyboard to the knees. The
 # chair rolls 25 cm back at the same time, so they never touch the desk.
 REACH_START, REACH_END = 0.22, 0.98
@@ -80,6 +100,27 @@ class Glb:
             tracks[self.names[channel["target"]["node"]], channel["target"]["path"]] = sampler
         return tracks
 
+    def append(self, rows):
+        """Store new key values at the end of the file, returns the accessor."""
+        width = len(rows[0])
+        self.bin += b"\0" * (-len(self.bin) % 4)
+        start = len(self.bin)
+        for row in rows:
+            self.bin += struct.pack(f"<{width}f", *row)
+        self.json["buffers"][0]["byteLength"] = len(self.bin)
+        self.json["bufferViews"].append({"buffer": 0, "byteOffset": start, "byteLength": len(self.bin) - start})
+        view = len(self.json["bufferViews"]) - 1
+        self.json["accessors"].append(
+            {"bufferView": view, "componentType": 5126, "count": len(rows), "type": {3: "VEC3", 4: "VEC4"}[width]}
+        )
+        return len(self.json["accessors"]) - 1
+
+    def copy_clip(self, source, name):
+        """New clip that shares all data with `source` until it is written to."""
+        clip = json.loads(json.dumps(next(a for a in self.json["animations"] if a["name"] == source)))
+        clip["name"] = name
+        self.json["animations"].append(clip)
+
     def save(self, path):
         head = json.dumps(self.json, separators=(",", ":"), ensure_ascii=False).encode()
         head += b" " * (-len(head) % 4)
@@ -111,17 +152,17 @@ def hand_rotation(arm, mirror):
     return Matrix((fingers.cross(back), fingers, back)).transposed().to_quaternion()
 
 
-def pose(base, reach, lean):
-    """Original pose of one frame, blended towards the listening pose."""
+def pose(base, reach, lean, arms=LISTEN, nod=0.0):
+    """Original pose of one frame, blended towards the pose given by `arms`."""
     result = {}
     tilt = Matrix.Rotation(-math.radians(lean * reach), 3, "X")
     pivot = base["Torso"][0]
     result["Torso"] = (pivot, tilt.to_quaternion() @ base["Torso"][1])
-    neck = Matrix.Rotation(math.radians(lean * LOOK * reach), 3, "X").to_quaternion()
+    neck = Matrix.Rotation(math.radians(lean * LOOK * reach - nod), 3, "X").to_quaternion()
     result["Head"] = (base["Head"][0], neck @ base["Head"][1])
 
     for side, sign in (("L", -1), ("R", 1)):
-        arm = LISTEN[side]
+        arm = arms[side]
         mirror = lambda v: Vector((v[0] * sign, v[1], v[2]))
         shoulder0, elbow0, wrist0 = (base[n + side][0] for n in ("Upper", "Fore", "Hand"))
         upper, fore = (elbow0 - shoulder0).length, (wrist0 - elbow0).length
@@ -160,7 +201,8 @@ def pose(base, reach, lean):
 # ---- Rewrite the two clips ---------------------------------------------------
 
 
-def rewrite(glb, clip, reach_at, lean_at):
+def rewrite(glb, clip, frame_at, own_data=False):
+    """`frame_at(share, base)` gives the new pose. `own_data` keeps shared keys untouched."""
     tracks = glb.clip(clip)
     movable = ["Torso", "Head"] + [p + s for p in ("Upper", "Fore", "Hand") for s in "LR"]
     movable += [f"Key{s}{k}" for s in "LR" for k in range(4)]
@@ -178,12 +220,18 @@ def rewrite(glb, clip, reach_at, lean_at):
     for k, time in enumerate(times):
         base = {n: (to_vec(source[n, "translation"][k]), to_quat(source[n, "rotation"][k])) for n in movable}
         share = time / times[-1]
-        frames.append(pose(base, reach_at(share), lean_at(share)))
+        frames.append(frame_at(share, base))
+
+    def store(track, rows):
+        if own_data:
+            track["output"] = glb.append(rows)
+        else:
+            glb.write(track["output"], rows)
 
     for name in movable:
         moved = max((f[name][0] - to_vec(source[name, "translation"][k])).length for k, f in enumerate(frames))
         if (name, "translation") in tracks:
-            glb.write(tracks[name, "translation"]["output"], [from_vec(f[name][0]) for f in frames])
+            store(tracks[name, "translation"], [from_vec(f[name][0]) for f in frames])
         else:
             assert moved < 1e-5, f"{clip}/{name} has to move but has no position track"
         assert (name, "rotation") in tracks, f"{clip}/{name} has no rotation track"
@@ -194,24 +242,29 @@ def rewrite(glb, clip, reach_at, lean_at):
                 q = -q  # keep the short way between two keys
             rows.append(from_quat(q))
             last = q
-        glb.write(tracks[name, "rotation"]["output"], rows)
+        store(tracks[name, "rotation"], rows)
 
 
 def main():
     source, target = sys.argv[sys.argv.index("--") + 1 :]
     glb = Glb(source)
     extras = glb.json["asset"].setdefault("extras", {})
-    if extras.get(MARK):
-        raise SystemExit("This file already has the listening pose. Start from the original export.")
+    if extras.get(MARK) or extras.get("listenPose"):
+        raise SystemExit("This file already has the new poses. Start from the original export.")
     outputs = [
         {s["output"] for s in glb.clip(c).values()} for c in ("turn", "listen", "working", "collaborating", "waiting", "idle")
     ]
     assert not (outputs[0] | outputs[1]) & set().union(*outputs[2:]), "clips share data"
     reach = lambda t: smooth((t - REACH_START) / (REACH_END - REACH_START))
-    rewrite(glb, "turn", reach, lambda t: LEAN)
+    breath = lambda t: BREATH * math.sin(2 * math.pi * t)
+    # Before "listen" changes, because the new clip starts from its original keys.
+    glb.copy_clip("listen", "talk")
+    nod = lambda t: 2.0 * math.sin(4 * math.pi * t)
+    rewrite(glb, "talk", lambda t, base: pose(base, 1.0, TALK_LEAN + breath(t), talk_arms(t), nod(t)), own_data=True)
+    rewrite(glb, "turn", lambda t, base: pose(base, reach(t), LEAN))
     # One calm breath per loop. Starts at 0, where "turn" hands over.
-    rewrite(glb, "listen", lambda t: 1.0, lambda t: LEAN + BREATH * math.sin(2 * math.pi * t))
-    extras[MARK] = "leaning-in"
+    rewrite(glb, "listen", lambda t, base: pose(base, 1.0, LEAN + breath(t)))
+    extras[MARK] = 2
     glb.save(target)
     print("written", target)
 

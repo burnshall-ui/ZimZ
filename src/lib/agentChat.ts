@@ -12,6 +12,8 @@ export interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   runId?: string;
+  /** Set when a colleague asked, not the operator. */
+  from?: string;
 }
 
 /** The latest reply of an agent, as far as live events have told. */
@@ -46,7 +48,12 @@ export function toChatMessages(result: unknown): ChatMessage[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((entry, index): ChatMessage[] => {
     const message = asDict(entry);
-    const role = message?.role;
+    // A question from another agent is stored with the role "assistant", only its
+    // provenance tells that this agent did not write it.
+    const origin = asDict(message?.provenance);
+    const from =
+      origin?.kind === "inter_session" ? agentIdFromSessionKey(origin.sourceSessionKey) : undefined;
+    const role = from ? "user" : message?.role;
     if (!message || (role !== "user" && role !== "assistant")) return [];
     const text = textOf(message.content);
     if (!text) return [];
@@ -56,7 +63,8 @@ export function toChatMessages(result: unknown): ChatMessage[] {
       role === "assistant"
         ? str(meta?.runId)
         : str(message.idempotencyKey)?.replace(/:user$/, "");
-    return [{ id: str(meta?.id) ?? `${role}-${index}`, role, text, runId }];
+    const id = str(meta?.id) ?? `${role}-${index}`;
+    return [from ? { id, role, text, runId, from } : { id, role, text, runId }];
   });
 }
 

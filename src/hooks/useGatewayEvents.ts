@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import type { AgentStatus } from "@/src/types/agent";
-import { applyChatEvent, chatEventStatus, type LiveReply } from "@/src/lib/agentChat";
+import { applyChatEvent, chatEventStatus, type ChatMessage, type LiveReply } from "@/src/lib/agentChat";
 import { parseApprovalEvent } from "@/src/lib/approvalEvents";
+import { applyTeamEvent, confirmAnswer, partnersOf, possibleAnswer, type Talk } from "@/src/lib/teamwork";
 
 // ──────────────────────────────────────────────
 // Types for Gateway events
@@ -30,6 +31,22 @@ interface AgentStatusUpdate {
   log?: string;
 }
 
+/** Which colleague asked in this run? The message can reach the history a moment later. */
+async function findAsker(agent: string, run: string): Promise<string | undefined> {
+  for (const delay of [0, 700, 1500]) {
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    try {
+      const res = await fetch(`/api/agents/${encodeURIComponent(agent)}/messages`);
+      const { messages } = (await res.json()) as { messages?: ChatMessage[] };
+      const question = messages?.find((m) => m.role === "user" && m.runId === run);
+      if (question) return question.from;
+    } catch {
+      // Try again. Without an answer the pair is just not shown.
+    }
+  }
+  return undefined;
+}
+
 // ──────────────────────────────────────────────
 // Hook: useGatewayEvents
 // Connects to /api/events SSE and provides live updates
@@ -43,6 +60,14 @@ export function useGatewayEvents() {
   );
   // Latest reply per agent, for the conversation in the Control Room.
   const [replies, setReplies] = useState<Map<string, LiveReply>>(new Map());
+  // Agents asking each other. The ref lets events build on each other within one tick.
+  const [talks, setTalks] = useState<Talk[]>([]);
+  const talksRef = useRef<Talk[]>([]);
+  const updateTalks = useCallback((next: Talk[]) => {
+    if (next === talksRef.current) return;
+    talksRef.current = next;
+    setTalks(next);
+  }, []);
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const connectRef = useRef<() => void>(() => {});
@@ -100,6 +125,16 @@ export function useGatewayEvents() {
       }
     }
     if (!agentId) return;
+
+    if (evt.event === "agent") {
+      const answer = possibleAnswer(talksRef.current, payload);
+      updateTalks(applyTeamEvent(talksRef.current, payload));
+      if (answer) {
+        void findAsker(answer.agent, answer.run).then((from) => {
+          if (from) updateTalks(confirmAnswer(talksRef.current, from, answer));
+        });
+      }
+    }
 
     if (evt.event === "chat") {
       const id = agentId;
@@ -168,10 +203,6 @@ export function useGatewayEvents() {
         }
         break;
       }
-      case "presence": {
-        update = { agentId, status: "collaborating", log: `[${new Date().toLocaleTimeString()}] presence: collaborating` };
-        break;
-      }
     }
 
     if (update) {
@@ -181,7 +212,7 @@ export function useGatewayEvents() {
         return next;
       });
     }
-  }, []);
+  }, [updateTalks]);
 
   /** Connect to the SSE endpoint */
   const connect = useCallback(() => {
@@ -221,6 +252,7 @@ export function useGatewayEvents() {
       setGatewayConnected(false);
       // Events may be missed from here on. The history fills the gap on reconnect.
       setReplies(new Map());
+      updateTalks([]);
       eventSourceRef.current = null;
       es.close();
 
@@ -232,7 +264,7 @@ export function useGatewayEvents() {
         }, 5000);
       }
     };
-  }, [processGatewayEvent]);
+  }, [processGatewayEvent, updateTalks]);
 
   useEffect(() => {
     // Keep the ref in sync with the latest connect callback
@@ -254,6 +286,8 @@ export function useGatewayEvents() {
     };
   }, [connect]);
 
+  const partners = useMemo(() => partnersOf(talks), [talks]);
+
   /** Get the latest status update for a specific agent */
   const getAgentUpdate = useCallback(
     (agentId: string): AgentStatusUpdate | undefined => {
@@ -268,5 +302,6 @@ export function useGatewayEvents() {
     agentUpdates,
     getAgentUpdate,
     replies,
+    partners,
   };
 }

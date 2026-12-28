@@ -5,6 +5,7 @@ import type { Agent } from "@/src/types/agent";
 
 interface AgentKeysProps {
   agents: Agent[];
+  statusText: (agent: Agent) => string;
   selectedId: string | null;
   onToggle: (agentId: string) => void;
 }
@@ -14,13 +15,13 @@ interface AgentKeysProps {
  * operator panel. Also the way to reach the robots by keyboard, the canvas
  * itself cannot take focus.
  */
-export default function AgentKeys({ agents, selectedId, onToggle }: AgentKeysProps) {
+export default function AgentKeys({ agents, statusText, selectedId, onToggle }: AgentKeysProps) {
   if (agents.length === 0) return null;
   return (
     <nav aria-label="Agents" className="flex overflow-x-auto px-4 pb-4 pt-3 sm:px-6 sm:pb-6">
       <ul className="pointer-events-auto mx-auto flex gap-1.5">
         {agents.map((agent) => {
-          const { label, color } = agentStatus[agent.status];
+          const { color } = agentStatus[agent.status];
           const pressed = agent.id === selectedId;
           return (
             <li key={agent.id}>
@@ -46,7 +47,7 @@ export default function AgentKeys({ agents, selectedId, onToggle }: AgentKeysPro
                   <span className="block truncate text-sm font-medium text-slate-100">
                     {agent.name}
                   </span>
-                  <span className="block text-xs text-slate-400">{label}</span>
+                  <span className="block truncate text-xs text-slate-400">{statusText(agent)}</span>
                 </span>
               </button>
             </li>

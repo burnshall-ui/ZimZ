@@ -9,7 +9,9 @@ import PromptPanel from "@/src/components/control-room/PromptPanel";
 import SceneBoundary from "@/src/components/control-room/SceneBoundary";
 import ViewTabs, { type ViewMode } from "@/src/components/ViewTabs";
 import type { LiveReply } from "@/src/lib/agentChat";
+import { agentStatus } from "@/src/lib/agentStatus";
 import type { Frame } from "@/src/lib/stationLayout";
+import type { Partner } from "@/src/lib/teamwork";
 import type { Agent } from "@/src/types/agent";
 
 const loading = (
@@ -26,6 +28,8 @@ const ControlRoomScene = dynamic(
 
 interface ControlRoomProps {
   agents: Agent[];
+  /** Agents in a talk, and with whom. */
+  partners: Map<string, Partner | null>;
   gatewayConnected: boolean;
   gatewayError: string | null;
   replies: Map<string, LiveReply>;
@@ -34,6 +38,7 @@ interface ControlRoomProps {
 
 export default function ControlRoom({
   agents,
+  partners,
   gatewayConnected,
   gatewayError,
   replies,
@@ -44,6 +49,14 @@ export default function ControlRoom({
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   // Look the agent up on every render so the panel follows live status updates.
   const selected = agents.find((a) => a.id === selectedId) ?? null;
+
+  const names = Object.fromEntries(agents.map((a) => [a.id, a.name]));
+  const statusText = (agent: Agent) => {
+    const partner = partners.get(agent.id);
+    return agent.status === "collaborating" && partner
+      ? `Talking to ${names[partner.id] ?? partner.id}`
+      : agentStatus[agent.status].label;
+  };
 
   const toggle = useCallback(
     (id: string) => setSelectedId((current) => (current === id ? null : id)),
@@ -87,6 +100,7 @@ export default function ControlRoom({
           <SceneBoundary onLeave={() => onViewChange("grid")}>
             <ControlRoomScene
               agents={agents}
+              partners={partners}
               selectedId={selected?.id ?? null}
               frame={frame}
               onSelect={toggle}
@@ -158,6 +172,8 @@ export default function ControlRoom({
                 <PromptPanel
                   key={selected.id}
                   agent={selected}
+                  status={statusText(selected)}
+                  names={names}
                   live={replies.get(selected.id)}
                   connected={gatewayConnected}
                   message={drafts[selected.id] ?? ""}
@@ -173,7 +189,7 @@ export default function ControlRoom({
 
         {/* On a phone the open panel needs this space, tapping the robot closes it. */}
         <div className={selected ? "compact:hidden" : undefined}>
-          <AgentKeys agents={agents} selectedId={selected?.id ?? null} onToggle={toggle} />
+          <AgentKeys agents={agents} statusText={statusText} selectedId={selected?.id ?? null} onToggle={toggle} />
         </div>
       </div>
     </div>

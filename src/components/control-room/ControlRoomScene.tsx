@@ -15,6 +15,7 @@ import {
   type Vec3,
 } from "@/src/lib/stationLayout";
 import { glideStep, restAt, type Glide } from "@/src/lib/glide";
+import type { Partner } from "@/src/lib/teamwork";
 import type { Agent } from "@/src/types/agent";
 
 // ──────────────────────────────────────────────
@@ -177,6 +178,7 @@ function NameTagAnchor({ onMove }: { onMove: (transform: string) => void }) {
 
 interface ControlRoomSceneProps {
   agents: Agent[];
+  partners: Map<string, Partner | null>;
   selectedId: string | null;
   /** Part of the canvas that stays free of HUD elements. */
   frame: Frame;
@@ -184,7 +186,7 @@ interface ControlRoomSceneProps {
   onDeselect?: () => void;
 }
 
-export default function ControlRoomScene({ agents, selectedId, frame, onSelect, onDeselect }: ControlRoomSceneProps) {
+export default function ControlRoomScene({ agents, partners, selectedId, frame, onSelect, onDeselect }: ControlRoomSceneProps) {
   // Layout only changes with the number of agents, not with their status.
   const label = useRef<HTMLSpanElement>(null);
   const moveLabel = useCallback((transform: string) => {
@@ -233,6 +235,8 @@ export default function ControlRoomScene({ agents, selectedId, frame, onSelect, 
           {agents.map((agent, index) => {
             const placement = layout.stations[index];
             if (!placement) return null;
+            const partner = partners.get(agent.id);
+            const seat = layout.stations[agents.findIndex((a) => a.id === partner?.id)];
             return (
               <group
                 key={agent.id}
@@ -240,7 +244,13 @@ export default function ControlRoomScene({ agents, selectedId, frame, onSelect, 
                 rotation={[0, placement.rotationY, 0]}
               >
                 {selectedId === agent.id && <NameTagAnchor onMove={moveLabel} />}
-                <OperatorStation agent={agent} selected={selectedId === agent.id} onSelect={onSelect} />
+                <OperatorStation
+                  agent={agent}
+                  selected={selectedId === agent.id}
+                  talksTo={seat?.position}
+                  role={partner?.role}
+                  onSelect={onSelect}
+                />
               </group>
             );
           })}

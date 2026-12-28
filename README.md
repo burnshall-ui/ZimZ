@@ -47,7 +47,7 @@ Built for operators who run OpenClaw on a VPS or homelab and want a clean overvi
 
 **Live Status** — Persistent WebSocket connection to the Gateway streams events (`agent`, `heartbeat`, `chat`, `presence`) via Server-Sent Events to the browser. Agent cards update in real-time without refresh.
 
-**Control Room** — The start page: a full-screen 3D room where every agent is a robot at its own desk. The status shows in its lights and movement. Click a robot and it turns to you with the conversation so far, ready for a prompt. Replies appear as formatted text. Click it again and it goes back to work.
+**Control Room** — The start page: a full-screen 3D room where every agent is a robot at its own desk. The status shows in its lights and movement. Click a robot and it turns to you with the conversation so far, ready for a prompt. Replies appear as formatted text. Click it again and it goes back to work. When one agent asks another, both turn to each other and talk.
 
 **Three Views** — Switch between Control Room, Agent Grid (card layout with detail bubbles), and Task Scheduler (cron jobs with create/edit/run/delete).
 
@@ -213,7 +213,7 @@ src/
 
 tools/
   blender/
-    listen_pose.py        # Adds the listening pose, run it after every new model export
+    operator_poses.py     # Adds the listening pose and the talking gesture, run it after every new model export
 ```
 
 ## OpenClaw Docs

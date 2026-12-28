@@ -15,6 +15,7 @@ import TasksView from "@/src/components/TasksView";
 import ControlRoom from "@/src/components/control-room/ControlRoom";
 import ViewTabs, { type ViewMode } from "@/src/components/ViewTabs";
 import { useGatewayEvents } from "@/src/hooks/useGatewayEvents";
+import { withTeamwork } from "@/src/lib/teamwork";
 import type { Agent } from "@/src/types/agent";
 
 // ──────────────────────────────────────────────
@@ -47,7 +48,7 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
   const [gatewayError, setGatewayError] = useState<string | null>(null);
 
   // Live Gateway events
-  const { gatewayConnected, getAgentUpdate, replies } = useGatewayEvents();
+  const { gatewayConnected, getAgentUpdate, replies, partners } = useGatewayEvents();
 
   // Track which updates have already been applied to avoid duplicate logs
   const appliedUpdatesRef = useRef<Record<string, unknown>>({});
@@ -179,11 +180,14 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
     }
   }, []);
 
+  const shownAgents = withTeamwork(agents, partners);
+
   // The Control Room is the start page and takes the whole screen.
   if (viewMode === "control") {
     return (
       <ControlRoom
-        agents={agents}
+        agents={shownAgents}
+        partners={partners}
         gatewayConnected={gatewayConnected}
         gatewayError={gatewayError}
         replies={replies}
@@ -312,7 +316,7 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2 }}
               >
-                <AgentGrid agents={agents} onDeleteAgent={handleDeleteAgent} onSaveAgent={handleSaveAgent} />
+                <AgentGrid agents={shownAgents} onDeleteAgent={handleDeleteAgent} onSaveAgent={handleSaveAgent} />
               </motion.div>
             ) : (
               <motion.div

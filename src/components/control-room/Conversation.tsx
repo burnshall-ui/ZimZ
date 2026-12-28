@@ -6,6 +6,7 @@ import { toExchanges, type ChatMessage } from "@/src/lib/agentChat";
 
 interface ConversationProps {
   agentName: string;
+  names: Record<string, string>;
   messages: ChatMessage[];
   loading: boolean;
   thinking: boolean;
@@ -20,6 +21,7 @@ interface ConversationProps {
  */
 export default function Conversation({
   agentName,
+  names,
   messages,
   loading,
   thinking,
@@ -51,12 +53,19 @@ export default function Conversation({
           <div key={exchange[0].runId ?? exchange[0].id} className="flex shrink-0 flex-col gap-2.5">
             {exchange.map((message) =>
               message.role === "user" ? (
-                <p
+                <div
                   key={message.id}
-                  className="max-w-[88%] self-end whitespace-pre-wrap break-words rounded-xl rounded-br-sm bg-slate-700/60 px-3 py-2 text-sm text-slate-100"
+                  className={`max-w-[88%] self-end whitespace-pre-wrap break-words rounded-xl rounded-br-sm px-3 py-2 text-sm text-slate-100 ${
+                    message.from ? "bg-violet-500/25" : "bg-slate-700/60"
+                  }`}
                 >
+                  {message.from && (
+                    <p className="mb-0.5 text-xs font-medium text-violet-300">
+                      {names[message.from] ?? message.from} asks
+                    </p>
+                  )}
                   {message.text}
-                </p>
+                </div>
               ) : (
                 <ReplyText key={message.id} text={message.text} />
               ),

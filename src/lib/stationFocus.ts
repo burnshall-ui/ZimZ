@@ -10,9 +10,26 @@ export function ramp(x: number) {
   return t * t * (3 - 2 * t);
 }
 
-/** Input is the camera position in station-local coordinates. The seated
+/** Chair angle to face a point in station-local coordinates. The seated
  * torso and neck together contribute another 37 degrees in the listen pose. */
-export function chairYaw(x: number, z: number, progress: number) {
-  const target = Math.atan2(x, z - 0.246) - Math.PI + 37 * Math.PI / 180;
-  return target * ramp((progress - 0.16) / 0.84);
+export function chairTarget(x: number, z: number) {
+  return Math.atan2(x, z - 0.246) - Math.PI + 37 * Math.PI / 180;
+}
+
+/** Share of that angle already turned at this point of the timeline. */
+export function chairShare(progress: number) {
+  return ramp((progress - 0.16) / 0.84);
+}
+
+/** The same angle as `target`, as few degrees as possible away from `current`. */
+export function nearestTurn(target: number, current: number) {
+  const full = 2 * Math.PI;
+  return target - full * Math.round((target - current) / full);
+}
+
+/** Seconds the asking agent speaks before the other one answers. */
+export const QUESTION_SECONDS = 3.2;
+
+export function isSpeaking(role: "asks" | "answers", seconds: number) {
+  return role === "asks" ? seconds < QUESTION_SECONDS : seconds >= QUESTION_SECONDS;
 }
