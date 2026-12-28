@@ -8,6 +8,7 @@ import AgentKeys from "@/src/components/control-room/AgentKeys";
 import PromptPanel from "@/src/components/control-room/PromptPanel";
 import SceneBoundary from "@/src/components/control-room/SceneBoundary";
 import ViewTabs, { type ViewMode } from "@/src/components/ViewTabs";
+import type { LiveReply } from "@/src/lib/agentChat";
 import type { Frame } from "@/src/lib/stationLayout";
 import type { Agent } from "@/src/types/agent";
 
@@ -27,6 +28,7 @@ interface ControlRoomProps {
   agents: Agent[];
   gatewayConnected: boolean;
   gatewayError: string | null;
+  replies: Map<string, LiveReply>;
   onViewChange: (view: ViewMode) => void;
 }
 
@@ -34,6 +36,7 @@ export default function ControlRoom({
   agents,
   gatewayConnected,
   gatewayError,
+  replies,
   onViewChange,
 }: ControlRoomProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -155,6 +158,8 @@ export default function ControlRoom({
                 <PromptPanel
                   key={selected.id}
                   agent={selected}
+                  live={replies.get(selected.id)}
+                  connected={gatewayConnected}
                   message={drafts[selected.id] ?? ""}
                   onMessageChange={(text) =>
                     setDrafts((current) => ({ ...current, [selected.id]: text }))

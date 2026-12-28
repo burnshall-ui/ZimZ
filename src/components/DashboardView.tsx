@@ -47,7 +47,7 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
   const [gatewayError, setGatewayError] = useState<string | null>(null);
 
   // Live Gateway events
-  const { gatewayConnected, getAgentUpdate } = useGatewayEvents();
+  const { gatewayConnected, getAgentUpdate, replies } = useGatewayEvents();
 
   // Track which updates have already been applied to avoid duplicate logs
   const appliedUpdatesRef = useRef<Record<string, unknown>>({});
@@ -186,6 +186,7 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
         agents={agents}
         gatewayConnected={gatewayConnected}
         gatewayError={gatewayError}
+        replies={replies}
         onViewChange={setViewMode}
       />
     );

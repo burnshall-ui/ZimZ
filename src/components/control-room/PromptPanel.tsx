@@ -1,7 +1,10 @@
 "use client";
 
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Loader2, Send, X } from "lucide-react";
+import Conversation from "@/src/components/control-room/Conversation";
+import { useAgentChat } from "@/src/hooks/useAgentChat";
+import type { LiveReply } from "@/src/lib/agentChat";
 import { MAX_PROMPT_CHARS } from "@/src/lib/agentPrompt";
 import { agentStatus } from "@/src/lib/agentStatus";
 import type { Agent } from "@/src/types/agent";
@@ -9,17 +12,28 @@ import type { Agent } from "@/src/types/agent";
 type SendState =
   | { kind: "idle" }
   | { kind: "sending" }
-  | { kind: "sent" }
   | { kind: "error"; message: string };
 
 interface PromptPanelProps {
   agent: Agent;
+  /** Reply that is coming in right now, or the last one that did. */
+  live: LiveReply | undefined;
+  connected: boolean;
   message: string;
   onMessageChange: (message: string) => void;
   onClose: () => void;
 }
 
-export default function PromptPanel({ agent, message, onMessageChange, onClose }: PromptPanelProps) {
+export default function PromptPanel({
+  agent,
+  live,
+  connected,
+  message,
+  onMessageChange,
+  onClose,
+}: PromptPanelProps) {
+  const chat = useAgentChat(agent.id, live, connected);
+  const list = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<SendState>({ kind: "idle" });
   const { label, color } = agentStatus[agent.status];
   const trimmed = message.trim();
@@ -39,7 +53,10 @@ export default function PromptPanel({ agent, message, onMessageChange, onClose }
         throw new Error(data.error ?? `Request failed (${res.status})`);
       }
       onMessageChange("");
-      setState({ kind: "sent" });
+      setState({ kind: "idle" });
+      if (typeof data.runId === "string") chat.addPrompt(trimmed, data.runId);
+      // Position 0 is the newest message, on a phone as well as on a large screen.
+      list.current?.scrollTo({ top: 0 });
     } catch (error) {
       setState({
         kind: "error",
@@ -79,27 +96,18 @@ export default function PromptPanel({ agent, message, onMessageChange, onClose }
         </button>
       </header>
 
-      <section className="compact:order-2 short:hidden">
-        <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500">
-          Current task
-        </p>
-        <p className="text-sm text-slate-200">{agent.currentTask || "—"}</p>
-      </section>
+      {agent.status === "waiting" && agent.currentTask && (
+        <p className="shrink-0 text-sm text-amber-200 compact:order-2">{agent.currentTask}</p>
+      )}
 
-      <section className="flex min-h-12 flex-1 flex-col compact:order-3">
-        <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500">
-          Agent log
-        </p>
-        {/* The newest line sits next to the text field: at the bottom on a large
-            screen, at the top on a phone, where the field comes first. */}
-        <ul className="terminal-scroll flex min-h-0 flex-1 flex-col-reverse justify-end gap-1 overflow-y-auto font-mono text-xs text-slate-300 compact:flex-col compact:justify-start">
-          {agent.logs.length === 0 ? (
-            <li className="text-slate-500">No events yet</li>
-          ) : (
-            agent.logs.slice(-30).reverse().map((line, i) => <li key={`${i}-${line}`}>{line}</li>)
-          )}
-        </ul>
-      </section>
+      <Conversation
+        agentName={agent.name}
+        messages={chat.messages}
+        loading={chat.loading}
+        thinking={chat.thinking}
+        error={chat.error}
+        listRef={list}
+      />
 
       {/* On a phone the text field comes right after the name, so it is there
           without scrolling and stays above the keyboard. */}
@@ -133,8 +141,8 @@ export default function PromptPanel({ agent, message, onMessageChange, onClose }
           </button>
         </div>
         <p className="mt-2 text-xs empty:hidden" aria-live="polite">
-          {state.kind === "sent" && (
-            <span className="text-emerald-300">Sent. The reply shows up in the log.</span>
+          {live?.state === "error" && state.kind === "idle" && (
+            <span className="block text-rose-300">{agent.name} could not answer: {live.error}</span>
           )}
           {state.kind === "error" && <span className="text-rose-300">{state.message}</span>}
           {state.kind === "idle" && tooLong && (

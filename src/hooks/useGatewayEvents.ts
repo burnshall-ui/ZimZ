@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { AgentStatus } from "@/src/types/agent";
+import { applyChatEvent, chatEventStatus, type LiveReply } from "@/src/lib/agentChat";
 import { parseApprovalEvent } from "@/src/lib/approvalEvents";
 
 // ──────────────────────────────────────────────
@@ -40,6 +41,8 @@ export function useGatewayEvents() {
   const [agentUpdates, setAgentUpdates] = useState<Map<string, AgentStatusUpdate>>(
     new Map(),
   );
+  // Latest reply per agent, for the conversation in the Control Room.
+  const [replies, setReplies] = useState<Map<string, LiveReply>>(new Map());
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const connectRef = useRef<() => void>(() => {});
@@ -98,6 +101,14 @@ export function useGatewayEvents() {
     }
     if (!agentId) return;
 
+    if (evt.event === "chat") {
+      const id = agentId;
+      setReplies((prev) => {
+        const next = applyChatEvent(prev.get(id), payload);
+        return next ? new Map(prev).set(next.agentId, next.reply) : prev;
+      });
+    }
+
     let update: AgentStatusUpdate | null = null;
 
     switch (evt.event) {
@@ -109,8 +120,8 @@ export function useGatewayEvents() {
           const phase = data?.phase as string | undefined;
           if (phase === "start") {
             update = { agentId, status: "working", task: "Running…", log: `[${new Date().toLocaleTimeString()}] lifecycle: start` };
-          } else if (phase === "end") {
-            update = { agentId, status: "idle", log: `[${new Date().toLocaleTimeString()}] lifecycle: end` };
+          } else if (phase === "end" || phase === "error") {
+            update = { agentId, status: "idle", log: `[${new Date().toLocaleTimeString()}] lifecycle: ${phase}` };
           }
         } else if (stream === "assistant") {
           const text = (data?.text ?? data?.delta) as string | undefined;
@@ -149,13 +160,12 @@ export function useGatewayEvents() {
         break;
       }
       case "chat": {
-        const preview = (payload.preview ?? "Processing message") as string;
-        update = {
-          agentId,
-          status: "working",
-          task: preview,
-          log: `[${new Date().toLocaleTimeString()}] chat: ${preview.slice(0, 100)}`,
-        };
+        // The text itself arrives on the assistant stream above. What counts here
+        // is the end: "final" comes after lifecycle end and must not wake the robot.
+        const status = chatEventStatus(payload);
+        if (status) {
+          update = { agentId, status, task: status === "working" ? "Thinking…" : undefined };
+        }
         break;
       }
       case "presence": {
@@ -209,6 +219,8 @@ export function useGatewayEvents() {
     es.onerror = () => {
       // EventSource auto-reconnects, but we track the state
       setGatewayConnected(false);
+      // Events may be missed from here on. The history fills the gap on reconnect.
+      setReplies(new Map());
       eventSourceRef.current = null;
       es.close();
 
@@ -255,5 +267,6 @@ export function useGatewayEvents() {
     lastEvent,
     agentUpdates,
     getAgentUpdate,
+    replies,
   };
 }
