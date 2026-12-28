@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { AgentStatus } from "@/src/types/agent";
+import { parseApprovalEvent } from "@/src/lib/approvalEvents";
 
 // ──────────────────────────────────────────────
 // Types for Gateway events
@@ -42,6 +43,8 @@ export function useGatewayEvents() {
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const connectRef = useRef<() => void>(() => {});
+  // Open approvals: approval id → agent id, so *.resolved finds its agent.
+  const pendingApprovalsRef = useRef<Map<string, string>>(new Map());
 
   /** Parse agent-related events and derive status updates */
   const processGatewayEvent = useCallback((evt: GatewaySSEEvent) => {
@@ -49,6 +52,41 @@ export function useGatewayEvents() {
 
     const payload = evt.payload as Record<string, unknown> | null;
     if (!payload) return;
+
+    // Approvals carry the agent inside `request` and are resolved by id only,
+    // so they are handled before the generic agentId lookup below.
+    const approval = parseApprovalEvent(evt.event, payload);
+    if (approval) {
+      const time = new Date().toLocaleTimeString();
+      let approvalUpdate: AgentStatusUpdate | null = null;
+      if (approval.kind === "requested") {
+        pendingApprovalsRef.current.set(approval.approvalId, approval.agentId);
+        approvalUpdate = {
+          agentId: approval.agentId,
+          status: "waiting",
+          task: approval.summary,
+          log: `[${time}] approval requested`,
+        };
+      } else {
+        const owner = pendingApprovalsRef.current.get(approval.approvalId);
+        pendingApprovalsRef.current.delete(approval.approvalId);
+        // The run continues (or stops) after the decision; lifecycle events
+        // take it from there.
+        if (owner) {
+          approvalUpdate = {
+            agentId: owner,
+            status: "working",
+            task: "Approval resolved",
+            log: `[${time}] approval resolved`,
+          };
+        }
+      }
+      if (approvalUpdate) {
+        const next = approvalUpdate;
+        setAgentUpdates((prev) => new Map(prev).set(next.agentId, next));
+      }
+      return;
+    }
 
     // agentId can be direct OR embedded in sessionKey ("agent:{agentId}:...")
     let agentId = (payload.agentId ?? payload.agent) as string | undefined;

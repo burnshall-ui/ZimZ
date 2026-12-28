@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
+  Bot,
   CalendarClock,
   LayoutGrid,
   Map,
@@ -16,6 +17,7 @@ import AgentGrid from "@/src/components/AgentGrid";
 import OfficeMap from "@/src/components/OfficeMap";
 import AddAgentModal from "@/src/components/AddAgentModal";
 import TasksView from "@/src/components/TasksView";
+import ControlRoom from "@/src/components/control-room/ControlRoom";
 import { useGatewayEvents } from "@/src/hooks/useGatewayEvents";
 import type { Agent } from "@/src/types/agent";
 
@@ -23,7 +25,7 @@ import type { Agent } from "@/src/types/agent";
 // Types
 // ──────────────────────────────────────────────
 
-type ViewMode = "grid" | "map" | "tasks";
+type ViewMode = "grid" | "map" | "control" | "tasks";
 
 interface DashboardViewProps {
   agents: Agent[];
@@ -36,6 +38,7 @@ interface DashboardViewProps {
 const viewTabs: { id: ViewMode; label: string; Icon: typeof LayoutGrid }[] = [
   { id: "grid", label: "List View", Icon: LayoutGrid },
   { id: "map", label: "Live Map", Icon: Map },
+  { id: "control", label: "Control Room", Icon: Bot },
   { id: "tasks", label: "Tasks", Icon: CalendarClock },
 ];
 
@@ -310,7 +313,9 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
                 ? "Agent Grid"
                 : viewMode === "map"
                   ? "Office Map"
-                  : "Task Scheduler"}
+                  : viewMode === "control"
+                    ? "Control Room"
+                    : "Task Scheduler"}
             </h2>
 
             {viewMode === "grid" ? (
@@ -327,6 +332,10 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
             ) : viewMode === "map" ? (
               <p className="text-xs text-slate-500">
                 Real-time positions based on agent status
+              </p>
+            ) : viewMode === "control" ? (
+              <p className="text-xs text-slate-500">
+                Tap an operator to prompt its agent
               </p>
             ) : (
               <p className="text-xs text-slate-500">
@@ -355,6 +364,16 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
                 transition={{ duration: 0.2 }}
               >
                 <OfficeMap agents={agents} onDeleteAgent={handleDeleteAgent} onSaveAgent={handleSaveAgent} />
+              </motion.div>
+            ) : viewMode === "control" ? (
+              <motion.div
+                key="control-view"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.2 }}
+              >
+                <ControlRoom agents={agents} />
               </motion.div>
             ) : (
               <motion.div
