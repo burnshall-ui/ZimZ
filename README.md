@@ -210,6 +210,10 @@ src/
     cron.ts               # Cron types (schedules, payloads, delivery channels)
   data/
     mockData.ts           # Fallback agents (when Gateway is offline)
+
+tools/
+  blender/
+    listen_pose.py        # Adds the listening pose, run it after every new model export
 ```
 
 ## OpenClaw Docs
