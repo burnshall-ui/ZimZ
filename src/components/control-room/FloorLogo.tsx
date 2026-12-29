@@ -70,6 +70,7 @@ function useTraces(layout: ArcLayout) {
         // Colour, and in w the strength of the pulses
         light: { value: Array.from({ length: count }, () => new Vector4()) },
         rest: { value: new Array<number>(count).fill(0) },
+        alive: { value: 1 },
       },
       vertexShader: `
         attribute vec4 coord;
@@ -87,6 +88,7 @@ function useTraces(layout: ArcLayout) {
         }`,
       fragmentShader: `
         uniform float clock;
+        uniform float alive;
         varying vec3 place;
         varying vec4 tint;
         varying float calm;
@@ -99,7 +101,7 @@ function useTraces(layout: ArcLayout) {
           float comet = exp(-behind * 7.0) * smoothstep(0.0, 0.03, behind) * tint.w;
           float ends = smoothstep(0.0, 0.25, place.x) * smoothstep(0.0, 0.06, place.z);
           float power = (line * (calm + comet) + halo * (0.1 * calm + 0.45 * comet)) * ends;
-          gl_FragColor = vec4(tint.rgb * power, 0.0);
+          gl_FragColor = vec4(mix(vec3(0.45, 0.1, 0.13) * line * ends, tint.rgb * power, alive), 0.0);
         }`,
     });
     return { geometry, material };
@@ -201,14 +203,19 @@ function nameGeometry(place: LogoPlace) {
   return geometry;
 }
 
-function Name({ layout, still }: { layout: ArcLayout; still: boolean }) {
+/** Red without the Gateway, back to normal with it, never abruptly. */
+function fadeTo({ uniforms: { alive } }: ShaderMaterial, online: boolean, still: boolean, dt: number) {
+  alive.value += (Number(online) - alive.value) * (still ? 1 : 1 - Math.exp(-Math.min(dt, 0.08) * 3));
+}
+
+function Name({ layout, still, online }: { layout: ArcLayout; still: boolean; online: boolean }) {
   const map = useName();
   const geometry = useMemo(() => nameGeometry(logoPlace(layout)), [layout]);
   const material = useMemo(
     () =>
       new ShaderMaterial({
         ...glow,
-        uniforms: { map: { value: null }, area: { value: new Vector3() }, breath: { value: 0.5 }, sheen: { value: -1 } },
+        uniforms: { map: { value: null }, area: { value: new Vector3() }, breath: { value: 0.5 }, sheen: { value: -1 }, alive: { value: 1 } },
         vertexShader: `
           varying vec2 spot;
           void main() {
@@ -219,6 +226,7 @@ function Name({ layout, still }: { layout: ArcLayout; still: boolean }) {
           uniform sampler2D map;
           uniform float breath;
           uniform float sheen;
+          uniform float alive;
           uniform vec3 area;
           varying vec2 spot;
           void main() {
@@ -229,8 +237,8 @@ function Name({ layout, still }: { layout: ArcLayout; still: boolean }) {
             );
             vec3 mask = texture2D(map, at).rgb;
             float sweep = exp(-pow((at.x + at.y * 0.12 - sheen) * 9.0, 2.0));
-            vec3 cyan = vec3(0.13, 0.83, 0.93);
-            vec3 face = mix(vec3(0.05, 0.085, 0.12), vec3(0.11, 0.24, 0.31), breath * 0.5 + sweep);
+            vec3 cyan = mix(vec3(1.0, 0.24, 0.3), vec3(0.13, 0.83, 0.93), alive);
+            vec3 face = mix(vec3(0.05, 0.085, 0.12), mix(vec3(0.2, 0.05, 0.07), vec3(0.11, 0.24, 0.31), alive), breath * 0.5 + sweep * alive);
             float cover = mask.r * 0.92;
             vec3 light = cyan * (mask.g * (0.42 + 0.3 * breath + 0.5 * sweep) + mask.b * (0.05 + 0.12 * breath + 0.12 * sweep));
             gl_FragColor = vec4(face * cover + light, cover);
@@ -247,7 +255,8 @@ function Name({ layout, still }: { layout: ArcLayout; still: boolean }) {
     const { low, high, half } = nameArea(logoPlace(layout));
     material.uniforms.area.value.set(low, high, half);
   }, [material, layout]);
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, dt) => {
+    fadeTo(material, online, still, dt);
     if (still) return;
     const time = clock.elapsedTime;
     material.uniforms.breath.value = 0.5 + 0.5 * Math.sin((time * 2 * Math.PI) / BREATH_SECONDS);
@@ -261,15 +270,17 @@ interface FloorLogoProps {
   layout: ArcLayout;
   /** In seating order, like the layout's stations. */
   agents: Pick<Agent, "status">[];
+  online: boolean;
 }
 
-export default function FloorLogo({ layout, agents }: FloorLogoProps) {
+export default function FloorLogo({ layout, agents, online }: FloorLogoProps) {
   const still = useMediaQuery("(prefers-reduced-motion: reduce)");
   const { geometry, material } = useTraces(layout);
   const lit = useRef<ShaderMaterial | null>(null);
   const tint = useMemo(() => new Color(), []);
 
   useFrame(({ clock }, dt) => {
+    fadeTo(material, online, still, dt);
     const time = clock.elapsedTime;
     const { light, rest, clock: pulses } = material.uniforms;
     // Status changes fade, only a new set of traces starts out lit.
@@ -294,7 +305,7 @@ export default function FloorLogo({ layout, agents }: FloorLogoProps) {
   return (
     <group>
       <mesh geometry={geometry} material={material} position={[0, 0.005, 0]} raycast={() => null} />
-      <Name layout={layout} still={still} />
+      <Name layout={layout} still={still} online={online} />
     </group>
   );
 }

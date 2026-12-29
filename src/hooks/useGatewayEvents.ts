@@ -282,7 +282,18 @@ export function useGatewayEvents() {
   useEffect(() => {
     connect();
 
+    // A phone puts hidden pages to sleep and drops the stream. Do not wait for
+    // the timer when somebody looks at the page again.
+    const wake = () => {
+      if (document.visibilityState !== "visible" || eventSourceRef.current) return;
+      if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+      connectRef.current();
+    };
+    document.addEventListener("visibilitychange", wake);
+
     return () => {
+      document.removeEventListener("visibilitychange", wake);
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
         eventSourceRef.current = null;

@@ -97,13 +97,18 @@ function floorGeometry(wall: RoomWall, extent: number) {
   return floor;
 }
 
+/** Upright and square screens see much more of the wall than a phone on its side. */
+const GLASS_TOP = { tall: 5, desktop: 3.7, flat: 2.45 };
+
 interface RoomShellProps {
   layout: ArcLayout;
   background: string;
+  online: boolean;
 }
 
-export default function RoomShell({ layout, background }: RoomShellProps) {
+export default function RoomShell({ layout, background, online }: RoomShellProps) {
   const tall = useThree((state) => state.size.width < state.size.height);
+  const flat = useThree((state) => state.size.width > 2 * state.size.height);
   // A phone gets the windows for both ways of holding it. The second set follows
   // once the first one shows, so turning the phone never opens an empty view.
   const turnable = useMediaQuery("(pointer: coarse)");
@@ -134,7 +139,9 @@ export default function RoomShell({ layout, background }: RoomShellProps) {
               wall={wall}
               background={background}
               tall={upright}
+              glassTop={upright ? GLASS_TOP.tall : flat || tall ? GLASS_TOP.flat : GLASS_TOP.desktop}
               visible={upright === tall}
+              online={online}
               onReady={settle}
             />
           ),

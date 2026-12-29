@@ -5,7 +5,9 @@ import { Canvas, useThree, useFrame } from "@react-three/fiber";
 import { Fog, PMREMGenerator, Vector3, type PerspectiveCamera } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import FloorLogo from "./FloorLogo";
+import FloorRing from "./FloorRing";
 import RoomShell from "./RoomShell";
+import TaskDial from "./TaskDial";
 import { OperatorStation } from "@/src/components/OperatorStation";
 import {
   arcLayout,
@@ -17,8 +19,9 @@ import {
   type Frame,
   type Vec3,
 } from "@/src/lib/stationLayout";
-import { RING_INSET } from "@/src/lib/floorTraces";
+import { dialPlace, RING_INSET } from "@/src/lib/floorTraces";
 import { glideStep, restAt, type Glide } from "@/src/lib/glide";
+import type { DialMark } from "@/src/lib/taskDial";
 import type { Partner } from "@/src/lib/teamwork";
 import type { Agent } from "@/src/types/agent";
 
@@ -58,8 +61,9 @@ function elevationFor(aspect: number): number {
   return aspect >= 1 && aspect < 1.4 ? 40 : 34;
 }
 
-/** Part of the windows an upright screen shows above the robots, in metres. */
+/** Part of the windows shown above the robots, in metres: most of them upright, all on a wide screen. */
 const TALL_VIEW = 3.6;
+const WIDE_VIEW = 2.3;
 
 /** Matches the 1.2 s the operator needs to turn around. */
 const GLIDE_SECONDS = 0.5;
@@ -72,14 +76,14 @@ const FOCUS_ELEVATION = 20;
 
 interface CameraRigProps {
   overview: Vec3[];
-  /** Point in the windows that upright screens show as well. */
-  outlook: Vec3;
+  /** What has to be in the picture besides the desks, by the shape of the screen. */
+  extras: { tall: Vec3[]; wide: Vec3[] };
   /** Corners of the selected station, or null for the whole room. */
   focus: Vec3[] | null;
   frame: Frame;
 }
 
-function CameraRig({ overview, outlook, focus, frame }: CameraRigProps) {
+function CameraRig({ overview, extras, focus, frame }: CameraRigProps) {
   const width = useThree((state) => state.size.width);
   const height = useThree((state) => state.size.height);
   const fov = fieldOfView(width / Math.max(height, 1));
@@ -89,14 +93,14 @@ function CameraRig({ overview, outlook, focus, frame }: CameraRigProps) {
     const shot = focus
       ? frameCamera(focus, canvas, frame, fov, FOCUS_ELEVATION, 1.12)
       : frameCamera(
-          frame.width < frame.height ? [...overview, outlook] : overview,
+          [...overview, ...(width < height ? extras.tall : extras.wide)],
           canvas,
           frame,
           fov,
           elevationFor(frame.width / Math.max(frame.height, 1)),
         );
     return [...shot.position, ...shot.target, ...shot.offset];
-  }, [overview, outlook, focus, frame, fov, width, height]);
+  }, [overview, extras, focus, frame, fov, width, height]);
 
   // Current shot: position, target, view offset. The first frame, reduced motion
   // and a turned phone jump, everything else glides.
@@ -153,7 +157,7 @@ function CameraRig({ overview, outlook, focus, frame }: CameraRigProps) {
 }
 
 // ──────────────────────────────────────────────
-// Thin cyan arc on the floor behind the chairs
+// Arc on the floor behind the chairs, see FloorRing
 // ──────────────────────────────────────────────
 
 /** Ring sits just behind the chairs and spans the stations plus a little. */
@@ -163,20 +167,7 @@ function ringGeometry(layout: ArcLayout) {
   // rotationY = -theta, so the stations cover theta in [-first, first].
   // Capped below 90°: ends closer to the camera would only push it back.
   const half = Math.min(Math.abs(first) + 0.3, 1.35);
-  // Ring angles are measured in the floor plane: phi = PI/2 is straight ahead.
-  return { radius, start: Math.PI / 2 - half, length: 2 * half };
-}
-
-function FloorRing({ layout }: { layout: ArcLayout }) {
-  const ring = ringGeometry(layout);
-  return (
-    <group rotation={[-Math.PI / 2, 0, 0]}>
-      <mesh position={[0, 0, 0.006]}>
-        <ringGeometry args={[ring.radius - 0.015, ring.radius + 0.015, 160, 1, ring.start, ring.length]} />
-        <meshBasicMaterial color="#22d3ee" transparent opacity={0.7} />
-      </mesh>
-    </group>
-  );
+  return { radius, half };
 }
 
 // ──────────────────────────────────────────────
@@ -197,17 +188,30 @@ function NameTagAnchor({ onMove }: { onMove: (transform: string) => void }) {
   return <group ref={anchor} position={[0, 0.18, 0.45]} />;
 }
 
+/** Picks the dial's place by the shape of the screen, which only the canvas knows. */
+function Dial({ layout, ...dial }: { layout: ArcLayout } & Omit<Parameters<typeof TaskDial>[0], "place">) {
+  const tall = useThree((state) => state.size.width < state.size.height);
+  const place = useMemo(() => dialPlace(layout, tall), [layout, tall]);
+  return <TaskDial place={place} {...dial} />;
+}
+
 interface ControlRoomSceneProps {
   agents: Agent[];
   partners: Map<string, Partner | null>;
   selectedId: string | null;
   /** Part of the canvas that stays free of HUD elements. */
   frame: Frame;
+  /** Connected to the Gateway. */
+  online: boolean;
+  dial: { marks: DialMark[]; now: number };
+  onDialMove: (x: number, y: number, radius: number) => void;
+  /** Something else covers the room, so it need not move. */
+  paused?: boolean;
   onSelect: (agentId: string) => void;
   onDeselect?: () => void;
 }
 
-export default function ControlRoomScene({ agents, partners, selectedId, frame, onSelect, onDeselect }: ControlRoomSceneProps) {
+export default function ControlRoomScene({ agents, partners, selectedId, frame, online, dial, onDialMove, paused, onSelect, onDeselect }: ControlRoomSceneProps) {
   // Layout only changes with the number of agents, not with their status.
   const label = useRef<HTMLSpanElement>(null);
   const moveLabel = useCallback((transform: string) => {
@@ -220,13 +224,23 @@ export default function ControlRoomScene({ agents, partners, selectedId, frame, 
   const points = useMemo(() => {
     // Frame the stations and both ends of the floor ring.
     const ring = ringGeometry(layout);
-    const ends = [ring.start, ring.start + ring.length].map(
-      (phi): Vec3 => [ring.radius * Math.cos(phi), 0, -ring.radius * Math.sin(phi)],
+    const ends = [-ring.half, ring.half].map(
+      (angle): Vec3 => [ring.radius * Math.sin(angle), 0, -ring.radius * Math.cos(angle)],
     );
     return [...stationCorners(layout.stations), ...ends];
   }, [layout]);
 
-  const outlook = useMemo((): Vec3 => [0, TALL_VIEW, -roomWall(layout).distance], [layout]);
+  const extras = useMemo(() => {
+    const { distance } = roomWall(layout);
+    // The dial lies on one side only, its mirror image keeps the room in the middle.
+    const { x, z, radius } = dialPlace(layout, false);
+    const dialEnds = [-1, 1].map((side): Vec3 => [side * (x + radius), 0, z + radius]);
+    return {
+      tall: [[0, TALL_VIEW, -distance] as Vec3],
+      wide: [[0, WIDE_VIEW, -distance] as Vec3, ...dialEnds],
+    };
+  }, [layout]);
+  const ring = useMemo(() => ringGeometry(layout), [layout]);
 
   const selectedIndex = agents.findIndex((a) => a.id === selectedId);
   const focus = useMemo(() => {
@@ -238,6 +252,7 @@ export default function ControlRoomScene({ agents, partners, selectedId, frame, 
     <div className="relative h-full w-full">
       <Canvas
         dpr={[1, 1.5]}
+        frameloop={paused ? "demand" : "always"}
         camera={{ fov: 40, near: 0.1, far: 80 }}
         scene={{ environmentIntensity: 0.55 }}
         onPointerMissed={() => onDeselect?.()}
@@ -250,10 +265,11 @@ export default function ControlRoomScene({ agents, partners, selectedId, frame, 
         <directionalLight position={[-4, 2, -3]} color="#77bcff" intensity={1.8} />
         <directionalLight position={[4, 2, -4]} color="#ffad6e" intensity={1.1} />
 
-        <CameraRig overview={points} outlook={outlook} focus={focus} frame={frame} />
-        <FloorRing layout={layout} />
-        <FloorLogo layout={layout} agents={agents} />
-        <RoomShell layout={layout} background={BACKGROUND} />
+        <CameraRig overview={points} extras={extras} focus={focus} frame={frame} />
+        <FloorRing radius={ring.radius} half={ring.half} online={online} />
+        <FloorLogo layout={layout} agents={agents} online={online} />
+        <Dial layout={layout} online={online} onMove={onDialMove} {...dial} />
+        <RoomShell layout={layout} background={BACKGROUND} online={online} />
 
         <Suspense fallback={null}>
           {agents.map((agent, index) => {

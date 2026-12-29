@@ -25,8 +25,6 @@ import { wallPoint, type RoomWall } from "@/src/lib/stationLayout";
 /** Width of one window in metres. */
 const PANE = 1.4;
 
-/** Top edge of the glass. Upright phones see much more of the wall. */
-const GLASS_TOP = { wide: 2.45, tall: 5 };
 const SILL = 0.645;
 
 const PANEL = "#17202b";
@@ -104,13 +102,13 @@ function buildFront(wall: RoomWall, top: number, background: string) {
 }
 
 /** Lets the energy ring in the picture shimmer: light runs around it in waves. */
-function useShimmer(name: ViewName, still: boolean) {
+function useShimmer(name: ViewName, still: boolean, online: boolean) {
   const shimmer = useMemo(() => {
-    const uniforms = { clock: { value: 0 }, ring: { value: new Vector4(...energyRing(name)) } };
+    const uniforms = { clock: { value: 0 }, alive: { value: 1 }, ring: { value: new Vector4(...energyRing(name)) } };
     const patch = (shader: WebGLProgramParametersWithUniforms) => {
       Object.assign(shader.uniforms, uniforms);
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nuniform float clock;\nuniform vec4 ring;")
+        .replace("#include <common>", "#include <common>\nuniform float clock;\nuniform float alive;\nuniform vec4 ring;")
         .replace(
           "#include <map_fragment>",
           `#include <map_fragment>
@@ -120,27 +118,34 @@ function useShimmer(name: ViewName, still: boolean) {
           float angle = atan(around.y, around.x);
           float wave = pow(0.5 + 0.5 * sin(angle * 2.0 - clock * 1.5), 3.0) + 0.6 * pow(0.5 + 0.5 * sin(angle * 5.0 + clock * 2.3), 6.0);
           float field = 0.12 * sin(clock * 0.8) * smoothstep(1.7, 0.0, away);
-          diffuseColor.rgb *= 1.0 + 1.1 * band * wave + field;`,
+          diffuseColor.rgb *= 1.0 + alive * (1.1 * band * wave + field);
+          // Without the Gateway the energy field is down: only a dull red glow is left
+          float ember = dot(diffuseColor.rgb, vec3(0.2, 0.4, 0.4));
+          float down = (1.0 - alive) * smoothstep(1.55, 1.05, away);
+          diffuseColor.rgb = mix(diffuseColor.rgb, ember * vec3(0.5, 0.05, 0.07), down);`,
         );
     };
     return { uniforms, patch };
   }, [name]);
-  useFrame(({ clock }) => {
-    if (!still) shimmer.uniforms.clock.value = clock.elapsedTime;
+  useFrame(({ clock }, dt) => {
+    const { clock: time, alive } = shimmer.uniforms;
+    if (!still) time.value = clock.elapsedTime;
+    alive.value += (Number(online) - alive.value) * (still ? 1 : 1 - Math.exp(-Math.min(dt, 0.08) * 3));
   });
   return shimmer.patch;
 }
 
 interface HallProps {
   name: ViewName;
+  online: boolean;
   distance: number;
   onReady: () => void;
 }
 
-function Hall({ name, distance, onReady }: HallProps) {
+function Hall({ name, online, distance, onReady }: HallProps) {
   const view = HALL_VIEWS[name];
   const still = useMediaQuery("(prefers-reduced-motion: reduce)");
-  const shimmer = useShimmer(name, still);
+  const shimmer = useShimmer(name, still, online);
   const gl = useThree((state) => state.gl);
   const map = useLoader(TextureLoader, view.image, (loader) => loader.setCrossOrigin("use-credentials"));
   const geometry = useMemo(() => {
@@ -179,15 +184,19 @@ function Hall({ name, distance, onReady }: HallProps) {
 interface WindowFrontProps {
   wall: RoomWall;
   background: string;
-  /** Upright screen: higher windows and the picture made for it. */
+  /** Upright screen, there is a picture made for it. */
   tall: boolean;
+  /** Top edge of the glass in metres. */
+  glassTop: number;
   visible: boolean;
+  /** Connected to the Gateway. */
+  online: boolean;
   /** The hall is loaded and on the GPU. */
   onReady: () => void;
 }
 
-export default function WindowFront({ wall, background, tall, visible, onReady }: WindowFrontProps) {
-  const top = (tall ? GLASS_TOP.tall : GLASS_TOP.wide) * (wall.distance / HALL_WALL);
+export default function WindowFront({ wall, background, tall, glassTop, visible, online, onReady }: WindowFrontProps) {
+  const top = glassTop * (wall.distance / HALL_WALL);
   const front = useMemo(() => buildFront(wall, top, background), [wall, top, background]);
   useEffect(
     () => () => {
@@ -205,7 +214,7 @@ export default function WindowFront({ wall, background, tall, visible, onReady }
         <meshBasicMaterial vertexColors toneMapped={false} fog={false} />
       </mesh>
       <Suspense fallback={null}>
-        <Hall name={tall ? "tall" : "wide"} distance={wall.distance} onReady={onReady} />
+        <Hall name={tall ? "tall" : "wide"} online={online} distance={wall.distance} onReady={onReady} />
       </Suspense>
     </group>
   );

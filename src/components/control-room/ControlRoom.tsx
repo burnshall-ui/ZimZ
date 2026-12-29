@@ -1,17 +1,21 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { AlertTriangle } from "lucide-react";
 import AgentKeys from "@/src/components/control-room/AgentKeys";
 import PromptPanel from "@/src/components/control-room/PromptPanel";
 import SceneBoundary from "@/src/components/control-room/SceneBoundary";
-import ViewTabs, { type ViewMode } from "@/src/components/ViewTabs";
+import TaskScreen from "@/src/components/tasks/TaskScreen";
 import { useMediaQuery } from "@/src/hooks/useMediaQuery";
+import { useNow } from "@/src/hooks/useNow";
+import { useTasks } from "@/src/hooks/useTasks";
 import type { LiveReply } from "@/src/lib/agentChat";
 import type { Approval } from "@/src/lib/approvalEvents";
 import { agentStatus } from "@/src/lib/agentStatus";
+import { formatSpan } from "@/src/lib/schedule";
+import { dialMarks, nextUp, timeOfDay } from "@/src/lib/taskDial";
 import type { Frame } from "@/src/lib/stationLayout";
 import type { Partner } from "@/src/lib/teamwork";
 import type { Agent } from "@/src/types/agent";
@@ -42,7 +46,20 @@ interface ControlRoomProps {
   gatewayConnected: boolean;
   gatewayError: string | null;
   replies: Map<string, LiveReply>;
-  onViewChange: (view: ViewMode) => void;
+  onAgentSaved: (agentId: string, updates: { soulMd?: string; memoryMd?: string }) => void;
+  onAgentDelete: (agentId: string) => Promise<void>;
+}
+
+/** The room only turns red when the Gateway stays away, not while a page wakes up. */
+const GRACE_MS = 6000;
+
+function useOnline(connected: boolean) {
+  const [lost, setLost] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLost(!connected), connected ? 0 : GRACE_MS);
+    return () => clearTimeout(timer);
+  }, [connected]);
+  return connected || !lost;
 }
 
 export default function ControlRoom({
@@ -53,7 +70,8 @@ export default function ControlRoom({
   gatewayConnected,
   gatewayError,
   replies,
-  onViewChange,
+  onAgentSaved,
+  onAgentDelete,
 }: ControlRoomProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Unsent text survives closing the panel, one draft per agent.
@@ -84,13 +102,34 @@ export default function ControlRoom({
   );
   const deselect = useCallback(() => setSelectedId(null), []);
 
+  const online = useOnline(gatewayConnected);
+  const list = useTasks(gatewayConnected);
+  const [showTasks, setShowTasks] = useState(false);
+  const now = useNow(30_000);
+  const dial = useMemo(() => ({ marks: dialMarks(list.tasks ?? [], now), now: timeOfDay(now) }), [list.tasks, now]);
+  const next = nextUp(list.tasks ?? [], now);
+  const wait = next && formatSpan(next.at - now);
+  // The dial is drawn in the room, the button on top of it follows along.
+  const dialButton = useRef<HTMLButtonElement>(null);
+  const moveDial = useCallback((x: number, y: number, radius: number) => {
+    const button = dialButton.current;
+    if (!button) return;
+    const width = Math.max(48, Math.round(radius * 2));
+    const transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-50%)`;
+    if (button.style.transform !== transform) button.style.transform = transform;
+    if (button.style.width !== `${width}px`) {
+      button.style.width = `${width}px`;
+      button.style.fontSize = `${Math.min(18, Math.max(13, radius / 4)).toFixed(1)}px`;
+    }
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") deselect();
+      if (event.key === "Escape" && !showTasks) deselect();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [deselect]);
+  }, [deselect, showTasks]);
 
   // The canvas fills the screen. The stage is the part no HUD element covers,
   // and the camera keeps the robots inside it.
@@ -114,15 +153,23 @@ export default function ControlRoom({
   }, []);
 
   return (
-    <div ref={root} className="fixed inset-0 h-dvh overflow-hidden bg-[#070d16] text-slate-100">
+    <>
+    <div ref={root} inert={showTasks} className="fixed inset-0 h-dvh overflow-hidden bg-[#070d16] text-slate-100">
+      <h1 className="sr-only">ZIMZ Control Room</h1>
+      {/* The room shows it in the floor, this line says it for screen readers. */}
+      <p role="status" className="sr-only">{online ? "Gateway connected" : "Gateway disconnected"}</p>
       <div className="absolute inset-0">
         {agents.length > 0 && frame && (
-          <SceneBoundary onLeave={() => onViewChange("grid")}>
+          <SceneBoundary>
             <ControlRoomScene
               agents={agents}
               partners={partners}
               selectedId={selected?.id ?? null}
               frame={frame}
+              online={online}
+              dial={dial}
+              onDialMove={moveDial}
+              paused={showTasks}
               onSelect={toggle}
               onDeselect={deselect}
             />
@@ -130,38 +177,34 @@ export default function ControlRoom({
         )}
       </div>
 
-      {/* Shade across the whole width, keeps the name readable in front of the hall. */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[calc(env(safe-area-inset-top)+5.5rem)] bg-linear-to-b from-[#070d16]/90 via-[#070d16]/55 to-transparent" />
+      {agents.length > 0 && (
+        <button
+          ref={dialButton}
+          type="button"
+          onClick={() => setShowTasks(true)}
+          // Where it waits until the scene has placed it, and stays without WebGL
+          style={{ transform: "translate(50vw, 62vh) translate(-50%, -50%)" }}
+          aria-label={next ? `Tasks, next one in ${wait}: ${next.task.name}` : "Tasks"}
+          className={`absolute left-0 top-0 flex min-h-12 flex-col items-center justify-center rounded-full text-cyan-50 transition-opacity focus-visible:outline-2 focus-visible:outline-cyan-300 ${
+            selected ? "pointer-events-none opacity-0" : ""
+          }`}
+        >
+          <span className="text-[0.85em] leading-none text-cyan-200/90">Tasks</span>
+          {wait && (
+            <span className="mt-1 whitespace-nowrap font-[family-name:var(--font-orbitron)] text-[1em] font-bold leading-none [text-shadow:0_0_10px_#04121b]">
+              {wait}
+            </span>
+          )}
+        </button>
+      )}
 
       {/* HUD: lets clicks through to the robots, only its controls catch them. */}
       <div className="pointer-events-none absolute inset-0 flex flex-col pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]">
-        {/* On its side a phone has no height to spare: the open panel gets the
-            full height and the space of the tabs, closing it brings them back. */}
-        <header
-          className={`flex items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4 ${
-            selected ? "short:absolute short:left-0 short:right-0" : ""
-          }`}
-        >
-          <div>
-            <h1 className="font-[family-name:var(--font-orbitron)] text-xl font-black leading-none tracking-[0.15em] text-cyan-200 sm:text-2xl">
-              ZIMZ
-            </h1>
-            <p
-              className={`mt-1.5 text-xs ${gatewayConnected ? "text-slate-400" : "font-medium text-rose-300"}`}
-            >
-              {gatewayConnected ? "Gateway connected" : "Gateway disconnected"}
-            </p>
-          </div>
-          <div className={`pointer-events-auto ${selected ? "short:hidden" : ""}`}>
-            <ViewTabs value="control" onChange={onViewChange} />
-          </div>
-        </header>
-
         {/* An empty room must never be mistaken for a healthy cluster with no agents. */}
         {gatewayError && (
           <div
             role="alert"
-            className="pointer-events-auto mx-4 mb-2 flex items-start gap-3 rounded-lg border border-rose-500/40 bg-[#1c0d17]/90 p-3 text-sm text-rose-200 sm:mx-6"
+            className="pointer-events-auto mx-4 mb-2 mt-3 flex items-start gap-3 rounded-lg border border-rose-500/40 bg-[#1c0d17]/90 p-3 text-sm text-rose-200 sm:mx-6"
           >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             <span className="min-w-0 break-words">
@@ -192,7 +235,7 @@ export default function ControlRoom({
                 transition={sheet ? { duration: 0.36, ease: [0.32, 0.72, 0, 1] } : { duration: 0.22, ease: "easeOut" }}
                 // The sheet has its full height from the start: the conversation
                 // loads while it slides and must not change its size.
-                className="pointer-events-auto z-10 flex h-[54dvh] min-h-0 shrink-0 flex-col md:h-auto md:w-[340px] md:pr-6 lg:w-[400px] short:py-3 short:pr-3"
+                className="pointer-events-auto z-10 flex h-[54dvh] min-h-0 shrink-0 flex-col md:h-auto md:w-[340px] md:pr-6 md:pt-6 lg:w-[400px] short:py-3 short:pr-3"
               >
                 <PromptPanel
                   key={selected.id}
@@ -207,6 +250,8 @@ export default function ControlRoom({
                   onMessageChange={(text) =>
                     setDrafts((current) => ({ ...current, [selected.id]: text }))
                   }
+                  onSaved={onAgentSaved}
+                  onDelete={onAgentDelete}
                   onClose={deselect}
                 />
               </motion.div>
@@ -220,5 +265,9 @@ export default function ControlRoom({
         </div>
       </div>
     </div>
+    <AnimatePresence>
+      {showTasks && <TaskScreen agents={agents} list={list} onClose={() => setShowTasks(false)} />}
+    </AnimatePresence>
+    </>
   );
 }

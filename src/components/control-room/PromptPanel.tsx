@@ -2,7 +2,9 @@
 
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Loader2, Send, X } from "lucide-react";
+import AgentSettings from "@/src/components/control-room/AgentSettings";
 import ApprovalCard from "@/src/components/control-room/ApprovalCard";
+import MindIcon from "@/src/components/control-room/MindIcon";
 import Conversation from "@/src/components/control-room/Conversation";
 import { useAgentChat } from "@/src/hooks/useAgentChat";
 import type { Approval } from "@/src/lib/approvalEvents";
@@ -29,6 +31,8 @@ interface PromptPanelProps {
   connected: boolean;
   message: string;
   onMessageChange: (message: string) => void;
+  onSaved: Parameters<typeof AgentSettings>[0]["onSaved"];
+  onDelete: Parameters<typeof AgentSettings>[0]["onDelete"];
   onClose: () => void;
 }
 
@@ -42,11 +46,14 @@ export default function PromptPanel({
   connected,
   message,
   onMessageChange,
+  onSaved,
+  onDelete,
   onClose,
 }: PromptPanelProps) {
   const chat = useAgentChat(agent.id, live, connected);
   const list = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<SendState>({ kind: "idle" });
+  const [settings, setSettings] = useState(false);
   const { color } = agentStatus[agent.status];
   const trimmed = message.trim();
   const tooLong = trimmed.length > MAX_PROMPT_CHARS;
@@ -100,9 +107,21 @@ export default function PromptPanel({
         </p>
         <button
           type="button"
+          onClick={() => setSettings((open) => !open)}
+          aria-label={`Settings of ${agent.name}`}
+          aria-pressed={settings}
+          // A thumb is wide: keep a full button's distance to the one that closes.
+          className={`-my-2.5 ml-auto mr-6 shrink-0 rounded-lg p-2.5 hover:bg-slate-800 hover:text-slate-200 ${
+            settings ? "text-cyan-300 drop-shadow-[0_0_6px_#22d3ee]" : "text-slate-300"
+          }`}
+        >
+          <MindIcon className="h-6 w-6" />
+        </button>
+        <button
+          type="button"
           onClick={onClose}
           aria-label="Close prompt panel"
-          className="-my-2 -mr-2 ml-auto shrink-0 rounded-lg p-3 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+          className="-my-2.5 -mr-2 shrink-0 rounded-lg p-3.5 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
         >
           <X className="h-4 w-4" />
         </button>
@@ -118,7 +137,8 @@ export default function PromptPanel({
         />
       )}
 
-      <Conversation
+      {settings && <AgentSettings agent={agent} onSaved={onSaved} onDelete={onDelete} />}
+      {!settings && <Conversation
         agentName={agent.name}
         names={names}
         messages={chat.messages}
@@ -126,11 +146,11 @@ export default function PromptPanel({
         thinking={chat.thinking}
         error={chat.error}
         listRef={list}
-      />
+      />}
 
       {/* On a phone the text field comes right after the name, so it is there
           without scrolling and stays above the keyboard. */}
-      <form onSubmit={onSubmit} className="compact:order-1">
+      {!settings && <form onSubmit={onSubmit} className="compact:order-1">
         <div className="flex items-end gap-2">
           <label htmlFor="prompt-input" className="sr-only">
             Prompt for {agent.name}
@@ -171,7 +191,7 @@ export default function PromptPanel({
             <span className="text-slate-500 compact:hidden">Ctrl+Enter to send</span>
           )}
         </p>
-      </form>
+      </form>}
     </aside>
   );
 }

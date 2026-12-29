@@ -6,7 +6,7 @@
 // themselves: `angle` 0 is straight ahead (-Z), positive swings to +X.
 // ──────────────────────────────────────────────
 
-import type { ArcLayout } from "@/src/lib/stationLayout";
+import { stationCorners, type ArcLayout } from "@/src/lib/stationLayout";
 
 /** The cyan arc behind the chairs runs this far inside the desks. */
 export const RING_INSET = 0.75;
@@ -112,4 +112,26 @@ export function traceMesh(traces: Polar[][], width: number): TraceMesh {
     });
   });
   return mesh;
+}
+
+export interface DialPlace {
+  x: number;
+  z: number;
+  radius: number;
+}
+
+/**
+ * Where the task dial lies on the floor: in front of the name on an upright
+ * screen, beside the last desk on a wide one, where it never covers the view.
+ */
+export function dialPlace(layout: ArcLayout, tall: boolean): DialPlace {
+  const { scale, inner } = logoPlace(layout);
+  if (tall || layout.stations.length === 0) {
+    const radius = 0.66 * scale;
+    return { x: 0, z: -(inner - 0.34 * scale - radius), radius };
+  }
+  const radius = 0.72 * scale;
+  const last = layout.stations[layout.stations.length - 1];
+  const edge = Math.max(...stationCorners([last]).map(([x]) => x));
+  return { x: edge + radius + 0.22 * scale, z: last.position[2] + 0.15, radius };
 }
