@@ -1,7 +1,9 @@
 "use client";
+/* eslint-disable react-hooks/immutability -- uniforms are driven imperatively
+   every frame by design. */
 
 import { Suspense, useEffect, useMemo } from "react";
-import { useLoader, useThree } from "@react-three/fiber";
+import { useFrame, useLoader, useThree } from "@react-three/fiber";
 import {
   BoxGeometry,
   BufferAttribute,
@@ -10,9 +12,14 @@ import {
   Float32BufferAttribute,
   SRGBColorSpace,
   TextureLoader,
+  Vector4,
+  type WebGLProgramParametersWithUniforms,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { HALL_VIEWS, HALL_WALL, hallMesh, type HallView } from "@/src/lib/hallBackdrop";
+import HangarLights from "@/src/components/control-room/HangarLights";
+import { useMediaQuery } from "@/src/hooks/useMediaQuery";
+import { HALL_VIEWS, HALL_WALL, hallMesh } from "@/src/lib/hallBackdrop";
+import { energyRing, type ViewName } from "@/src/lib/hangarLights";
 import { wallPoint, type RoomWall } from "@/src/lib/stationLayout";
 
 /** Width of one window in metres. */
@@ -29,7 +36,7 @@ const SHADE = "#0c131c";
 const WARM = "#ffd9a6";
 const COOL = "#a4eef7";
 /** Dims the hall, so the robots stay the brightest thing in the room. */
-const HALL_TINT = "#c8d0dc";
+const HALL_TINT = "#e2e7ee";
 
 type Vec = [x: number, y: number, z: number];
 
@@ -96,13 +103,44 @@ function buildFront(wall: RoomWall, top: number, background: string) {
   return { solid: solid.merge(), flat: flat.merge() };
 }
 
+/** Lets the energy ring in the picture shimmer: light runs around it in waves. */
+function useShimmer(name: ViewName, still: boolean) {
+  const shimmer = useMemo(() => {
+    const uniforms = { clock: { value: 0 }, ring: { value: new Vector4(...energyRing(name)) } };
+    const patch = (shader: WebGLProgramParametersWithUniforms) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform float clock;\nuniform vec4 ring;")
+        .replace(
+          "#include <map_fragment>",
+          `#include <map_fragment>
+          vec2 around = (vMapUv - ring.xy) / ring.zw;
+          float away = length(around);
+          float band = smoothstep(0.5, 0.8, away) * smoothstep(1.3, 1.02, away);
+          float angle = atan(around.y, around.x);
+          float wave = pow(0.5 + 0.5 * sin(angle * 2.0 - clock * 1.5), 3.0) + 0.6 * pow(0.5 + 0.5 * sin(angle * 5.0 + clock * 2.3), 6.0);
+          float field = 0.12 * sin(clock * 0.8) * smoothstep(1.7, 0.0, away);
+          diffuseColor.rgb *= 1.0 + 1.1 * band * wave + field;`,
+        );
+    };
+    return { uniforms, patch };
+  }, [name]);
+  useFrame(({ clock }) => {
+    if (!still) shimmer.uniforms.clock.value = clock.elapsedTime;
+  });
+  return shimmer.patch;
+}
+
 interface HallProps {
-  view: HallView;
+  name: ViewName;
   distance: number;
   onReady: () => void;
 }
 
-function Hall({ view, distance, onReady }: HallProps) {
+function Hall({ name, distance, onReady }: HallProps) {
+  const view = HALL_VIEWS[name];
+  const still = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const shimmer = useShimmer(name, still);
   const gl = useThree((state) => state.gl);
   const map = useLoader(TextureLoader, view.image, (loader) => loader.setCrossOrigin("use-credentials"));
   const geometry = useMemo(() => {
@@ -121,9 +159,20 @@ function Hall({ view, distance, onReady }: HallProps) {
   }, [gl, map, onReady]);
   return (
     // The picture has its final colours: no light, no tone mapping, no fog.
-    <mesh geometry={geometry}>
-      <meshBasicMaterial color={HALL_TINT} map={map} map-colorSpace={SRGBColorSpace} map-anisotropy={4} toneMapped={false} fog={false} />
-    </mesh>
+    <>
+      <mesh geometry={geometry}>
+        <meshBasicMaterial
+          color={HALL_TINT}
+          map={map}
+          map-colorSpace={SRGBColorSpace}
+          map-anisotropy={4}
+          toneMapped={false}
+          fog={false}
+          onBeforeCompile={shimmer}
+        />
+      </mesh>
+      <HangarLights view={name} distance={distance} still={still} />
+    </>
   );
 }
 
@@ -156,7 +205,7 @@ export default function WindowFront({ wall, background, tall, visible, onReady }
         <meshBasicMaterial vertexColors toneMapped={false} fog={false} />
       </mesh>
       <Suspense fallback={null}>
-        <Hall view={tall ? HALL_VIEWS.tall : HALL_VIEWS.wide} distance={wall.distance} onReady={onReady} />
+        <Hall name={tall ? "tall" : "wide"} distance={wall.distance} onReady={onReady} />
       </Suspense>
     </group>
   );

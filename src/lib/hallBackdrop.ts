@@ -1,12 +1,13 @@
 // ──────────────────────────────────────────────
-// The factory hall behind the windows is one picture on a curved screen.
+// The hall behind the windows is one picture on a curved screen.
 //
 // The picture is a panorama from the spot the overview camera looks from. It
 // is laid over the hall floor and an upright screen where the machines stand,
 // so it keeps the right perspective while the camera moves. Free of three.js,
 // so it can be unit-tested.
 //
-// Rendered by tools/blender/hall_backdrop.py, its VIEWS hold the same numbers.
+// tools/backdrop/fit_hangar.py cuts the pictures, tools/blender/hall_backdrop.py
+// renders a template for new ones. Their VIEWS hold the same numbers.
 // ──────────────────────────────────────────────
 
 import type { Vec3 } from "@/src/lib/stationLayout";

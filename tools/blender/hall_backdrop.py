@@ -6,6 +6,10 @@ src/lib/hallBackdrop.ts holds the same numbers and has to match VIEWS.
 
     blender -b --python-exit-code 1 -P tools/blender/hall_backdrop.py -- tall out.png [scale] [samples] [threads]
 
+The app currently shows a spaceship hangar instead, see tools/backdrop. This
+render was its template, and it is the way to a new view with the right
+perspective: render, let an image model redraw it, put it into public/backdrops.
+
 Blender's axes: x right, y away from the room, z up. The room's windows stand
 5.45 m in front of the origin, the hall floor lies 3.6 m below the room.
 """
