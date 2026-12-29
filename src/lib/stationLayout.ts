@@ -17,9 +17,9 @@ export const STATION_BOUNDS = {
 /** Centre-to-centre distance along the arc. Station is 1.4 m wide. */
 export const STATION_PITCH = 1.65;
 /** Smallest arc radius, so a single station still sits on a curve. */
-export const MIN_RADIUS = 2.4;
+export const MIN_RADIUS = 3.4;
 /** The arc never opens wider than this, more stations push the radius out. */
-export const MAX_SPAN_DEG = 140;
+export const MAX_SPAN_DEG = 110;
 
 export interface StationPlacement {
   position: Vec3;
@@ -30,6 +30,28 @@ export interface StationPlacement {
 export interface ArcLayout {
   radius: number;
   stations: StationPlacement[];
+}
+
+/** The wall with the windows: a much flatter arc than the desks in front of it. */
+export interface RoomWall {
+  /** Distance from the origin to the middle of the wall. */
+  distance: number;
+  radius: number;
+  /** The arc's centre lies on the Z axis, behind the camera's side of the origin. */
+  centreZ: number;
+  /** Radians to each side. The ends stand beside the camera, never in the picture. */
+  halfSpan: number;
+}
+
+export function roomWall(layout: ArcLayout): RoomWall {
+  const distance = layout.radius + 2.05;
+  const radius = distance * 2.4;
+  return { distance, radius, centreZ: radius - distance, halfSpan: (60 * Math.PI) / 180 };
+}
+
+/** Point on the wall's arc as [x, z]. */
+export function wallPoint({ radius, centreZ }: RoomWall, angle: number): [number, number] {
+  return [radius * Math.sin(angle), centreZ - radius * Math.cos(angle)];
 }
 
 /**
@@ -163,6 +185,15 @@ export interface Frame {
 export interface FramedCamera extends CameraFit {
   /** For PerspectiveCamera.setViewOffset: moves the target to the frame centre. */
   offset: [number, number];
+}
+
+/** Widest horizontal view. More than this bends the room on a phone on its side. */
+const MAX_HORIZONTAL_FOV = 66;
+
+/** Vertical field of view in degrees for a canvas of this shape. */
+export function fieldOfView(aspect: number): number {
+  const half = Math.tan((MAX_HORIZONTAL_FOV * Math.PI) / 360) / Math.max(aspect, 0.1);
+  return Math.min(40, (Math.atan(half) * 360) / Math.PI);
 }
 
 /** Below this a frame is treated as larger, so the camera never flies off. */

@@ -9,6 +9,8 @@ import { OperatorStation } from "@/src/components/OperatorStation";
 import {
   arcLayout,
   frameCamera,
+  fieldOfView,
+  roomWall,
   stationCorners,
   type ArcLayout,
   type Frame,
@@ -49,12 +51,13 @@ function StudioEnvironment() {
 
 const BACKGROUND = "#070d16";
 
-/** Steeper view on tall screens, so the flat arc fills more of the frame. */
+/** Flat enough to look out of the windows, a bit steeper on square screens. */
 function elevationFor(aspect: number): number {
-  if (aspect < 1) return 58;
-  if (aspect < 1.4) return 44;
-  return 34;
+  return aspect >= 1 && aspect < 1.4 ? 40 : 34;
 }
+
+/** Part of the windows an upright screen shows above the robots, in metres. */
+const TALL_VIEW = 3.6;
 
 /** Matches the 1.2 s the operator needs to turn around. */
 const GLIDE_SECONDS = 0.5;
@@ -64,23 +67,31 @@ const FOCUS_ELEVATION = 20;
 
 interface CameraRigProps {
   overview: Vec3[];
+  /** Point in the windows that upright screens show as well. */
+  outlook: Vec3;
   /** Corners of the selected station, or null for the whole room. */
   focus: Vec3[] | null;
   frame: Frame;
 }
 
-function CameraRig({ overview, focus, frame }: CameraRigProps) {
-  const fov = useThree((state) => (state.camera as PerspectiveCamera).fov);
+function CameraRig({ overview, outlook, focus, frame }: CameraRigProps) {
   const width = useThree((state) => state.size.width);
   const height = useThree((state) => state.size.height);
+  const fov = fieldOfView(width / Math.max(height, 1));
 
   const goal = useMemo(() => {
     const canvas = { width, height };
     const shot = focus
       ? frameCamera(focus, canvas, frame, fov, FOCUS_ELEVATION, 1.12)
-      : frameCamera(overview, canvas, frame, fov, elevationFor(frame.width / Math.max(frame.height, 1)));
+      : frameCamera(
+          frame.width < frame.height ? [...overview, outlook] : overview,
+          canvas,
+          frame,
+          fov,
+          elevationFor(frame.width / Math.max(frame.height, 1)),
+        );
     return [...shot.position, ...shot.target, ...shot.offset];
-  }, [overview, focus, frame, fov, width, height]);
+  }, [overview, outlook, focus, frame, fov, width, height]);
 
   // Current shot: position, target, view offset. Only the first frame and
   // reduced motion jump, everything else glides.
@@ -110,6 +121,7 @@ function CameraRig({ overview, focus, frame }: CameraRigProps) {
 
     const [px, py, pz, tx, ty, tz, ox, oy] = next;
     const view = camera as PerspectiveCamera;
+    view.fov = fov;
     view.position.set(px, py, pz);
     view.lookAt(tx, ty, tz);
     view.setViewOffset(size.width, size.height, ox, oy, size.width, size.height);
@@ -128,7 +140,7 @@ function CameraRig({ overview, focus, frame }: CameraRigProps) {
 }
 
 // ──────────────────────────────────────────────
-// Floor: dark plate plus a thin cyan arc behind the chairs
+// Thin cyan arc on the floor behind the chairs
 // ──────────────────────────────────────────────
 
 /** Ring sits just behind the chairs and spans the stations plus a little. */
@@ -142,14 +154,10 @@ function ringGeometry(layout: ArcLayout) {
   return { radius, start: Math.PI / 2 - half, length: 2 * half };
 }
 
-function Floor({ layout }: { layout: ArcLayout }) {
+function FloorRing({ layout }: { layout: ArcLayout }) {
   const ring = ringGeometry(layout);
   return (
     <group rotation={[-Math.PI / 2, 0, 0]}>
-      <mesh position={[0, 0, -0.025]}>
-        <circleGeometry args={[layout.radius + 30, 96]} />
-        <meshStandardMaterial color="#0a111a" metalness={0.25} roughness={0.75} />
-      </mesh>
       <mesh position={[0, 0, 0.006]}>
         <ringGeometry args={[ring.radius - 0.015, ring.radius + 0.015, 160, 1, ring.start, ring.length]} />
         <meshBasicMaterial color="#22d3ee" transparent opacity={0.7} />
@@ -205,6 +213,8 @@ export default function ControlRoomScene({ agents, partners, selectedId, frame, 
     return [...stationCorners(layout.stations), ...ends];
   }, [layout]);
 
+  const outlook = useMemo((): Vec3 => [0, TALL_VIEW, -roomWall(layout).distance], [layout]);
+
   const selectedIndex = agents.findIndex((a) => a.id === selectedId);
   const focus = useMemo(() => {
     const station = layout.stations[selectedIndex];
@@ -227,9 +237,9 @@ export default function ControlRoomScene({ agents, partners, selectedId, frame, 
         <directionalLight position={[-4, 2, -3]} color="#77bcff" intensity={1.8} />
         <directionalLight position={[4, 2, -4]} color="#ffad6e" intensity={1.1} />
 
-        <CameraRig overview={points} focus={focus} frame={frame} />
-        <Floor layout={layout} />
-        <RoomShell layout={layout} />
+        <CameraRig overview={points} outlook={outlook} focus={focus} frame={frame} />
+        <FloorRing layout={layout} />
+        <RoomShell layout={layout} background={BACKGROUND} />
 
         <Suspense fallback={null}>
           {agents.map((agent, index) => {

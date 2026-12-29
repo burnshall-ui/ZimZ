@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect, useMemo } from "react";
-import { BackSide, CanvasTexture, SRGBColorSpace } from "three";
-import type { ArcLayout } from "@/src/lib/stationLayout";
+import { useThree } from "@react-three/fiber";
+import { CanvasTexture, Shape, ShapeGeometry, SRGBColorSpace, Vector2 } from "three";
+import WindowFront from "@/src/components/control-room/WindowFront";
+import { roomWall, wallPoint, type ArcLayout, type RoomWall } from "@/src/lib/stationLayout";
+
+const FLOOR = "#182331";
 
 // One baked floor map per layout, no lights or render loop for the markings.
-function floorMap(layout: ArcLayout, wall: number, extent: number) {
+function floorMap(layout: ArcLayout, extent: number) {
   const canvas = document.createElement("canvas");
   const size = layout.stations.length > 7 ? 2048 : 1024;
   canvas.width = canvas.height = size;
@@ -13,7 +17,7 @@ function floorMap(layout: ArcLayout, wall: number, extent: number) {
   c.translate(size / 2, size / 2);
   c.scale(size / (2 * extent), size / (2 * extent));
   const r = layout.radius;
-  c.fillStyle = "#182331";
+  c.fillStyle = FLOOR;
   c.fillRect(-extent, -extent, 2 * extent, 2 * extent);
   c.lineWidth = 0.011;
   c.strokeStyle = "#0a121e";
@@ -49,11 +53,11 @@ function floorMap(layout: ArcLayout, wall: number, extent: number) {
     c.fillText(String(i + 1).padStart(2, "0"), 0, 0);
     c.restore();
   });
-  // Fade out past the wall, so no square edge shows from a steep camera.
-  const fade = c.createRadialGradient(0, 0, wall, 0, 0, extent);
-  fade.addColorStop(0, "#0000");
-  fade.addColorStop(1, "#000");
-  c.globalCompositeOperation = "destination-out";
+  // The markings fade into the plain floor. Its colour reaches the edge of the
+  // map, which the texture repeats outwards.
+  const fade = c.createRadialGradient(0, 0, r + 1.3, 0, 0, extent * 0.98);
+  fade.addColorStop(0, FLOOR + "00");
+  fade.addColorStop(1, FLOOR);
   c.fillStyle = fade;
   c.fillRect(-extent, -extent, 2 * extent, 2 * extent);
   const map = new CanvasTexture(canvas);
@@ -61,42 +65,49 @@ function floorMap(layout: ArcLayout, wall: number, extent: number) {
   return map;
 }
 
-export default function RoomShell({ layout }: { layout: ArcLayout }) {
-  const radius = layout.radius + 2.05;
-  const width = radius + 1;
-  const map = useMemo(() => floorMap(layout, radius, width), [layout, radius, width]);
-  useEffect(() => () => map.dispose(), [map]);
+/** One opaque surface from the wall to behind the camera, nothing lies under it. */
+function floorGeometry(wall: RoomWall, extent: number) {
+  const outline = Array.from({ length: 49 }, (_, i) => {
+    const [x, z] = wallPoint(wall, (i / 24 - 1) * wall.halfSpan);
+    return new Vector2(x, -z);
+  });
+  const [side] = outline.slice(-1);
+  const floor = new ShapeGeometry(
+    new Shape([...outline, new Vector2(side.x, -60), new Vector2(-side.x, -60)]),
+  );
+  const at = floor.getAttribute("position");
+  const uv = floor.getAttribute("uv");
+  for (let i = 0; i < at.count; i++) {
+    uv.setXY(i, at.getX(i) / (2 * extent) + 0.5, at.getY(i) / (2 * extent) + 0.5);
+  }
+  return floor;
+}
+
+interface RoomShellProps {
+  layout: ArcLayout;
+  background: string;
+}
+
+export default function RoomShell({ layout, background }: RoomShellProps) {
+  const tall = useThree((state) => state.size.width < state.size.height);
+  const { wall, map, floor } = useMemo(() => {
+    const wall = roomWall(layout);
+    const extent = layout.radius + 2.4;
+    return { wall, map: floorMap(layout, extent), floor: floorGeometry(wall, extent) };
+  }, [layout]);
+  useEffect(
+    () => () => {
+      map.dispose();
+      floor.dispose();
+    },
+    [map, floor],
+  );
   return (
     <group>
-      <mesh position={[0, -0.001, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[2 * width, 2 * width]} />
-        <meshStandardMaterial map={map} roughness={0.91} transparent />
+      <mesh geometry={floor} rotation={[-Math.PI / 2, 0, 0]}>
+        <meshStandardMaterial map={map} roughness={0.91} />
       </mesh>
-      <mesh position={[0, 0.32, 0]}>
-        <cylinderGeometry args={[radius, radius, 0.64, 24, 1, true, Math.PI / 2, Math.PI]} />
-        <meshStandardMaterial side={BackSide} color="#1a2431" roughness={0.82} flatShading />
-      </mesh>
-      <mesh position={[0, 0.64, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[radius - 0.045, radius + 0.065, 24, 1, 0, Math.PI]} />
-        <meshStandardMaterial color="#314152" />
-      </mesh>
-      {Array.from({ length: 11 }, (_, i) => {
-        const angle = (i - 5) * Math.PI / 12;
-        const d = radius - 0.085;
-        return (
-          <group key={i} position={[d * Math.sin(angle), 0.32, -d * Math.cos(angle)]}
-            rotation={[0, -angle, 0]}>
-            <mesh>
-              <boxGeometry args={[0.42, 0.61, 0.145]} />
-              <meshStandardMaterial color="#202b38" metalness={0.3} roughness={0.6} />
-            </mesh>
-            <mesh position={[0, 0.091, 0.075]}>
-              <boxGeometry args={[0.24, 0.019, 0.006]} />
-              <meshBasicMaterial color="#85ccd7" toneMapped={false} />
-            </mesh>
-          </group>
-        );
-      })}
+      <WindowFront wall={wall} background={background} tall={tall} />
     </group>
   );
 }

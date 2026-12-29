@@ -4,9 +4,12 @@ import {
   MIN_RADIUS,
   STATION_PITCH,
   arcLayout,
+  fieldOfView,
   fitCamera,
   frameCamera,
+  roomWall,
   stationCorners,
+  wallPoint,
   type Vec3,
 } from "@/src/lib/stationLayout";
 
@@ -126,6 +129,40 @@ describe("fitCamera", () => {
     const { position, target } = fitCamera(corners, 16 / 9, 40);
     expect(position[1]).toBeGreaterThan(target[1]);
     expect(position[2]).toBeGreaterThan(target[2]);
+  });
+});
+
+describe("roomWall", () => {
+  // An open end of the wall once showed up in the picture on a phone on its side.
+  it.each([
+    ["phone upright", { width: 402, height: 682 }, { x: 0, y: 64, width: 402, height: 540 }],
+    ["phone on its side", { width: 874, height: 336 }, { x: 60, y: 60, width: 754, height: 165 }],
+    ["desktop", { width: 1440, height: 810 }, { x: 0, y: 80, width: 1440, height: 635 }],
+    ["wide screen", { width: 2560, height: 1000 }, { x: 0, y: 80, width: 2560, height: 820 }],
+  ])("ends outside the picture on %s", (_name, canvas, frame) => {
+    const aspect = canvas.width / canvas.height;
+    const fov = fieldOfView(aspect);
+    for (const n of [1, 3, 6, 12]) {
+      const layout = arcLayout(n);
+      const wall = roomWall(layout);
+      const [x, z] = wallPoint(wall, wall.halfSpan);
+      for (const points of [stationCorners(layout.stations), stationCorners(layout.stations.slice(-1))]) {
+        const { position } = frameCamera(points, canvas, frame, fov, 34);
+        const depth = position[2] - z;
+        const edge = depth * Math.tan((fov * Math.PI) / 360) * aspect;
+        expect(depth <= 0 || x - position[0] > 1.2 * edge).toBe(true);
+      }
+    }
+  });
+
+  it("stands clear of every desk", () => {
+    for (const n of [1, 3, 9]) {
+      const layout = arcLayout(n);
+      const { centreZ, radius } = roomWall(layout);
+      for (const [x, , z] of stationCorners(layout.stations)) {
+        expect(radius - Math.hypot(x, z - centreZ)).toBeGreaterThan(0.4);
+      }
+    }
   });
 });
 

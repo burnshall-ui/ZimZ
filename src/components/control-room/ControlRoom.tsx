@@ -130,6 +130,9 @@ export default function ControlRoom({
         )}
       </div>
 
+      {/* Shade across the whole width, keeps the name readable in front of the hall. */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[calc(env(safe-area-inset-top)+5.5rem)] bg-linear-to-b from-[#070d16]/90 via-[#070d16]/55 to-transparent" />
+
       {/* HUD: lets clicks through to the robots, only its controls catch them. */}
       <div className="pointer-events-none absolute inset-0 flex flex-col pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]">
         {/* On its side a phone has no height to spare: the open panel gets the
