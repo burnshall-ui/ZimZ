@@ -19,6 +19,19 @@
   --foreground: #e2e8f0;
 }
 
+/* Started from the home screen, iOS cuts everything off where the document
+   ends, fixed elements too. So the document has to be as high as the page. */
+html {
+  min-height: var(--screen-height, auto);
+}
+
+/* Pulling the page would move that edge into view. */
+@media (display-mode: standalone) {
+  html {
+    overscroll-behavior: none;
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
