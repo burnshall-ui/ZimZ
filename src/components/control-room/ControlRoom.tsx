@@ -2,12 +2,13 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { AlertTriangle } from "lucide-react";
 import AgentKeys from "@/src/components/control-room/AgentKeys";
 import PromptPanel from "@/src/components/control-room/PromptPanel";
 import SceneBoundary from "@/src/components/control-room/SceneBoundary";
 import ViewTabs, { type ViewMode } from "@/src/components/ViewTabs";
+import { useMediaQuery } from "@/src/hooks/useMediaQuery";
 import type { LiveReply } from "@/src/lib/agentChat";
 import type { Approval } from "@/src/lib/approvalEvents";
 import { agentStatus } from "@/src/lib/agentStatus";
@@ -26,6 +27,11 @@ const ControlRoomScene = dynamic(
   () => import("@/src/components/control-room/ControlRoomScene"),
   { ssr: false, loading: () => loading },
 );
+
+/** Written as one transform, so the browser can animate it without the main
+    thread, which is busy with the 3D scene at that moment. */
+const PANEL_REST = "translate(0px, 0%)";
+const PANEL_AWAY = { sheet: "translate(0px, 100%)", side: "translate(24px, 0%)" };
 
 interface ControlRoomProps {
   agents: Agent[];
@@ -54,6 +60,14 @@ export default function ControlRoom({
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   // Look the agent up on every render so the panel follows live status updates.
   const selected = agents.find((a) => a.id === selectedId) ?? null;
+
+  // Upright, the panel is a sheet that slides up from the bottom edge.
+  const sheet = useMediaQuery("(max-width: 767px)");
+  const still = useReducedMotion();
+  const away = {
+    opacity: sheet && !still ? 1 : 0,
+    transform: still ? PANEL_REST : PANEL_AWAY[sheet ? "sheet" : "side"],
+  };
 
   const names = Object.fromEntries(agents.map((a) => [a.id, a.name]));
   const statusText = (agent: Agent) => {
@@ -122,7 +136,7 @@ export default function ControlRoom({
             full height and the space of the tabs, closing it brings them back. */}
         <header
           className={`flex items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4 ${
-            selected ? "short:absolute" : ""
+            selected ? "short:absolute short:left-0 short:right-0" : ""
           }`}
         >
           <div>
@@ -169,11 +183,13 @@ export default function ControlRoom({
             {selected && (
               <motion.div
                 key="prompt-panel"
-                initial={{ opacity: 0, x: 24 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 24 }}
-                transition={{ duration: 0.22, ease: "easeOut" }}
-                className="pointer-events-auto flex max-h-[54dvh] min-h-0 shrink-0 flex-col md:max-h-none md:w-[340px] md:pr-6 lg:w-[400px] short:py-3 short:pr-3"
+                initial={away}
+                animate={{ opacity: 1, transform: PANEL_REST }}
+                exit={away}
+                transition={sheet ? { duration: 0.36, ease: [0.32, 0.72, 0, 1] } : { duration: 0.22, ease: "easeOut" }}
+                // The sheet has its full height from the start: the conversation
+                // loads while it slides and must not change its size.
+                className="pointer-events-auto z-10 flex h-[54dvh] min-h-0 shrink-0 flex-col md:h-auto md:w-[340px] md:pr-6 lg:w-[400px] short:py-3 short:pr-3"
               >
                 <PromptPanel
                   key={selected.id}
