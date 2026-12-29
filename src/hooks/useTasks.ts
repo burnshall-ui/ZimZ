@@ -28,8 +28,11 @@ export interface TaskList {
   remove: (id: string) => Promise<void>;
 }
 
-/** The Gateway's scheduled tasks. It stays the only source: every change is read back. */
-export function useTasks(connected: boolean): TaskList {
+/**
+ * The Gateway's scheduled tasks. It stays the only source: every change is read
+ * back, and so is everything it reports itself, which taskEvents counts.
+ */
+export function useTasks(connected: boolean, taskEvents: number): TaskList {
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -50,7 +53,7 @@ export function useTasks(connected: boolean): TaskList {
       clearTimeout(first);
       clearInterval(again);
     };
-  }, [load, connected]);
+  }, [load, connected, taskEvents]);
 
   const change = useCallback(
     async (path: string, method: string, body?: unknown) => {

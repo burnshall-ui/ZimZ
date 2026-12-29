@@ -19,7 +19,8 @@ interface TaskRowProps {
 
 export default function TaskRow({ task, agentName, now, open, onToggle, onEdit, onDelete, onRun, onEnable }: TaskRowProps) {
   const [busy, setBusy] = useState<string | null>(null);
-  const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
+  // lastRun: the run before the one it talks about.
+  const [note, setNote] = useState<{ text: string; bad: boolean; lastRun: number | null } | null>(null);
   const failed = task.lastStatus === "error";
   const message = taskMessage(task);
   const due = task.enabled && task.nextRun !== null ? formatSpan(task.nextRun - now) : null;
@@ -29,14 +30,15 @@ export default function TaskRow({ task, agentName, now, open, onToggle, onEdit, 
     setNote(null);
     try {
       await work();
-      if (done) setNote({ text: done, bad: false });
+      if (done) setNote({ text: done, bad: false, lastRun: task.lastRun });
     } catch (cause) {
-      setNote({ text: cause instanceof Error ? cause.message : "That did not work", bad: true });
+      setNote({ text: cause instanceof Error ? cause.message : "That did not work", bad: true, lastRun: task.lastRun });
     } finally {
       setBusy(null);
     }
   }
 
+  const over = note !== null && !note.bad && task.lastRun !== note.lastRun;
   const facts = [
     task.nextRun !== null && task.enabled && ["Next run", formatMoment(task.nextRun)],
     task.lastRun !== null && ["Last run", `${formatMoment(task.lastRun)}${task.lastStatus ? `, ${task.lastStatus}` : ""}`],
@@ -108,8 +110,8 @@ export default function TaskRow({ task, agentName, now, open, onToggle, onEdit, 
               Delete
             </button>
           </div>
-          {note && (
-            <p role="status" className={`mt-3 text-sm ${note.bad ? "text-rose-300" : "text-cyan-200"}`}>{note.text}</p>
+          {note && !(over && failed) && (
+            <p role="status" className={`mt-3 text-sm ${note.bad ? "text-rose-300" : "text-cyan-200"}`}>{over ? "Finished." : note.text}</p>
           )}
         </div>
       )}

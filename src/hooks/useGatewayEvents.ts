@@ -69,6 +69,8 @@ export function useGatewayEvents() {
     talksRef.current = next;
     setTalks(next);
   }, []);
+  // Counts up whenever a scheduled task starts, ends or is changed, by anyone.
+  const [taskEvents, setTaskEvents] = useState(0);
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const connectRef = useRef<() => void>(() => {});
@@ -101,6 +103,7 @@ export function useGatewayEvents() {
   /** Parse agent-related events and derive status updates */
   const processGatewayEvent = useCallback((evt: GatewaySSEEvent) => {
     setLastEvent(evt);
+    if (evt.event === "cron") setTaskEvents((count) => count + 1);
 
     const payload = evt.payload as Record<string, unknown> | null;
     if (!payload) return;
@@ -324,5 +327,6 @@ export function useGatewayEvents() {
     partners,
     approvals,
     dropApproval,
+    taskEvents,
   };
 }

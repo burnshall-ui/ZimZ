@@ -24,7 +24,7 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
   const [gatewayError, setGatewayError] = useState<string | null>(null);
 
   // Live Gateway events
-  const { gatewayConnected, getAgentUpdate, replies, partners, approvals, dropApproval } =
+  const { gatewayConnected, getAgentUpdate, replies, partners, approvals, dropApproval, taskEvents } =
     useGatewayEvents();
 
   // Track which updates have already been applied to avoid duplicate logs
@@ -124,6 +124,7 @@ export default function DashboardView({ agents: initialAgents }: DashboardViewPr
       onDecided={dropApproval}
       gatewayConnected={gatewayConnected}
       gatewayError={gatewayError}
+      taskEvents={taskEvents}
       replies={replies}
       onAgentSaved={handleSaveAgent}
       onAgentDelete={handleDeleteAgent}

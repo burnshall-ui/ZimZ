@@ -46,6 +46,8 @@ interface ControlRoomProps {
   onDecided: (approvalId: string) => void;
   gatewayConnected: boolean;
   gatewayError: string | null;
+  /** Counts what the Gateway reports about scheduled tasks. */
+  taskEvents: number;
   replies: Map<string, LiveReply>;
   onAgentSaved: (agentId: string, updates: { soulMd?: string; memoryMd?: string }) => void;
   onAgentDelete: (agentId: string) => Promise<void>;
@@ -70,6 +72,7 @@ export default function ControlRoom({
   onDecided,
   gatewayConnected,
   gatewayError,
+  taskEvents,
   replies,
   onAgentSaved,
   onAgentDelete,
@@ -105,7 +108,7 @@ export default function ControlRoom({
 
   useScreenHeight();
   const online = useOnline(gatewayConnected);
-  const list = useTasks(gatewayConnected);
+  const list = useTasks(gatewayConnected, taskEvents);
   const [showTasks, setShowTasks] = useState(false);
   const now = useNow(30_000);
   const dial = useMemo(() => ({ marks: dialMarks(list.tasks ?? [], now), now: timeOfDay(now) }), [list.tasks, now]);
