@@ -10,6 +10,7 @@ import SceneBoundary from "@/src/components/control-room/SceneBoundary";
 import TaskScreen from "@/src/components/tasks/TaskScreen";
 import { useMediaQuery } from "@/src/hooks/useMediaQuery";
 import { useNow } from "@/src/hooks/useNow";
+import { useScreenHeight } from "@/src/hooks/useScreenHeight";
 import { useTasks } from "@/src/hooks/useTasks";
 import type { LiveReply } from "@/src/lib/agentChat";
 import type { Approval } from "@/src/lib/approvalEvents";
@@ -102,6 +103,7 @@ export default function ControlRoom({
   );
   const deselect = useCallback(() => setSelectedId(null), []);
 
+  useScreenHeight();
   const online = useOnline(gatewayConnected);
   const list = useTasks(gatewayConnected);
   const [showTasks, setShowTasks] = useState(false);
@@ -154,7 +156,7 @@ export default function ControlRoom({
 
   return (
     <>
-    <div ref={root} inert={showTasks} className="fixed inset-0 h-dvh overflow-hidden bg-[#070d16] text-slate-100">
+    <div ref={root} inert={showTasks} className="fixed inset-x-0 top-0 h-(--screen-height,100dvh) overflow-hidden bg-[#070d16] text-slate-100">
       <h1 className="sr-only">ZIMZ Control Room</h1>
       {/* The room shows it in the floor, this line says it for screen readers. */}
       <p role="status" className="sr-only">{online ? "Gateway connected" : "Gateway disconnected"}</p>
@@ -235,7 +237,7 @@ export default function ControlRoom({
                 transition={sheet ? { duration: 0.36, ease: [0.32, 0.72, 0, 1] } : { duration: 0.22, ease: "easeOut" }}
                 // The sheet has its full height from the start: the conversation
                 // loads while it slides and must not change its size.
-                className="pointer-events-auto z-10 flex h-[54dvh] min-h-0 shrink-0 flex-col md:h-auto md:w-[340px] md:pr-6 md:pt-6 lg:w-[400px] short:py-3 short:pr-3"
+                className="pointer-events-auto z-10 flex h-[calc(var(--screen-height,100dvh)*0.54)] min-h-0 shrink-0 flex-col max-md:-mb-[env(safe-area-inset-bottom)] md:h-auto md:w-[340px] md:pr-6 md:pt-6 lg:w-[400px] short:py-3 short:pr-3"
               >
                 <PromptPanel
                   key={selected.id}

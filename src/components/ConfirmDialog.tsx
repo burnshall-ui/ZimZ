@@ -42,7 +42,7 @@ function Dialog({
       aria-modal="true"
       aria-label={title}
       aria-describedby="confirm-message"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#02060d]/80 p-4 text-slate-100"
+      className="fixed inset-x-0 top-0 z-50 flex h-(--screen-height,100dvh) items-center justify-center bg-[#02060d]/80 p-4 text-slate-100"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}

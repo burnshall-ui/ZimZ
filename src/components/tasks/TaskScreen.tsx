@@ -65,7 +65,7 @@ export default function TaskScreen({ agents, list, onClose }: TaskScreenProps) {
       animate={{ opacity: 1, transform: "scale(1)" }}
       exit={{ opacity: 0, transform: still ? "none" : "scale(1.03)" }}
       transition={{ duration: 0.22, ease: "easeOut" }}
-      className="fixed inset-0 z-30 overflow-y-auto overscroll-contain bg-[#040a13]/82 text-slate-100 focus:outline-none"
+      className="fixed inset-x-0 top-0 z-30 h-(--screen-height,100dvh) overflow-y-auto overscroll-contain bg-[#040a13]/82 text-slate-100 focus:outline-none"
     >
       <div className="mx-auto flex min-h-full max-w-3xl flex-col gap-4 px-[max(1rem,env(safe-area-inset-left))] pb-[calc(env(safe-area-inset-bottom)+2rem)] pt-[calc(env(safe-area-inset-top)+1rem)]">
         <header className="flex items-center justify-between gap-3">

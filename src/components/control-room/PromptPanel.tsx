@@ -98,7 +98,7 @@ export default function PromptPanel({
   }
 
   return (
-    <aside className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto rounded-t-2xl border border-slate-700/80 bg-[#0b1420] p-5 md:rounded-2xl compact:gap-3 compact:p-4 short:p-3">
+    <aside className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto rounded-t-2xl border border-slate-700/80 bg-[#0b1420] p-5 md:rounded-2xl compact:gap-3 compact:p-4 max-md:pb-[max(1rem,env(safe-area-inset-bottom))] short:p-3">
       <header className="flex items-center gap-3">
         <h3 className="min-w-0 truncate text-lg font-semibold text-slate-100">{agent.name}</h3>
         <p className="inline-flex shrink-0 items-center gap-2 text-xs font-medium" style={{ color }}>
