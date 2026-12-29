@@ -4,10 +4,12 @@
 
 import { Suspense, useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useLoader } from "@react-three/fiber";
-import { AdditiveBlending, AnimationMixer, CanvasTexture, Color, Mesh, MeshBasicMaterial, MeshStandardMaterial, SRGBColorSpace, Vector3, LoopOnce, type AnimationAction } from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { AdditiveBlending, AnimationMixer, CanvasTexture, Color, MeshBasicMaterial, MeshStandardMaterial, SRGBColorSpace, Vector3, LoopOnce, type AnimationAction, type Object3D } from "three";
+import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { chairShare, chairTarget, focusStep, isSpeaking, nearestTurn, raiseStep, ramp } from "@/src/lib/stationFocus";
 import { agentStatus } from "@/src/lib/agentStatus";
+import { createOperator, mergeOperator, type OperatorModel } from "@/src/lib/operatorModel";
+import { STATION_BOUNDS } from "@/src/lib/stationLayout";
 import { statusLight } from "@/src/lib/statusLight";
 import type { Agent, AgentStatus } from "@/src/types/agent";
 
@@ -50,12 +52,25 @@ function lightPool() {
   return poolTexture;
 }
 
+const models = new WeakMap<Object3D, OperatorModel>();
+
+/** The merged model, built once and shared by all stations. */
+function operatorModel({ scene, animations }: Pick<GLTF, "scene" | "animations">) {
+  let model = models.get(scene);
+  if (!model) models.set(scene, (model = mergeOperator(scene, animations)));
+  return model;
+}
+
+// Clicks only test this box, not the thousands of triangles inside.
+const { min, max } = STATION_BOUNDS;
+const HIT_SIZE = max.map((k, i) => k - min[i]) as [number, number, number];
+const HIT_CENTRE = max.map((k, i) => (k + min[i]) / 2) as [number, number, number];
+
 // Put multiple instances inside the SAME Canvas. Only the status light is per instance.
 export function OperatorStation({ agent, onSelect, paused = false, selected = false, talksTo, role }: Props) {
   const { scene, animations } = useLoader(GLTFLoader, modelPath);
-  const { root, mixer, signal, pool } = useMemo(() => {
-    const root = scene.clone(true);
-    const mixer = new AnimationMixer(root);
+  const { root, skeleton, mixer, signal, pool } = useMemo(() => {
+    const model = operatorModel({ scene, animations });
     // Tone mapping bleaches bright colors towards white, which made green and
     // grey look the same. Without it the light has the exact status color.
     const signal = new MeshStandardMaterial({
@@ -65,13 +80,12 @@ export function OperatorStation({ agent, onSelect, paused = false, selected = fa
       map: lightPool().clone(), transparent: true, blending: AdditiveBlending,
       depthWrite: false, toneMapped: false,
     });
-    root.traverse((node) => {
-      if (!(node instanceof Mesh)) return;
-      const local = (m: MeshStandardMaterial) => m.name === "Signal" ? signal : m;
-      node.material = Array.isArray(node.material) ? node.material.map(local) : local(node.material);
-    });
-    return { root, mixer, signal, pool };
-  }, [scene]);
+    const { root, skeleton } = createOperator(
+      model,
+      model.materials.map((m) => (m.name === "Signal" ? signal : m)),
+    );
+    return { root, skeleton, mixer: new AnimationMixer(root), signal, pool };
+  }, [scene, animations]);
 
   const animation = useRef<{
     base: Record<AgentStatus, AnimationAction>;
@@ -134,10 +148,11 @@ export function OperatorStation({ agent, onSelect, paused = false, selected = fa
     };
   }, [root, mixer, animations]);
   useEffect(() => () => {
+    skeleton.dispose();
     signal.dispose();
     pool.map?.dispose();
     pool.dispose();
-  }, [signal, pool]);
+  }, [skeleton, signal, pool]);
 
   useEffect(() => {
     const tint = new Color(agentStatus[agent.status].color);
@@ -233,6 +248,9 @@ export function OperatorStation({ agent, onSelect, paused = false, selected = fa
       }}
     >
       <primitive object={root} dispose={null} />
+      <mesh visible={false} position={HIT_CENTRE}>
+        <boxGeometry args={HIT_SIZE} />
+      </mesh>
       <mesh material={pool} position={[0, PLATFORM.y, PLATFORM.z]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[PLATFORM.width, PLATFORM.depth]} />
       </mesh>
