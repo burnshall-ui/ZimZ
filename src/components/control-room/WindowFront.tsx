@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useMemo } from "react";
-import { useLoader } from "@react-three/fiber";
+import { useLoader, useThree } from "@react-three/fiber";
 import {
   BoxGeometry,
   BufferAttribute,
@@ -96,7 +96,14 @@ function buildFront(wall: RoomWall, top: number, background: string) {
   return { solid: solid.merge(), flat: flat.merge() };
 }
 
-function Hall({ view, distance }: { view: HallView; distance: number }) {
+interface HallProps {
+  view: HallView;
+  distance: number;
+  onReady: () => void;
+}
+
+function Hall({ view, distance, onReady }: HallProps) {
+  const gl = useThree((state) => state.gl);
   const map = useLoader(TextureLoader, view.image, (loader) => loader.setCrossOrigin("use-credentials"));
   const geometry = useMemo(() => {
     const { positions, uvs, indices } = hallMesh(view, distance);
@@ -107,6 +114,11 @@ function Hall({ view, distance }: { view: HallView; distance: number }) {
     return mesh;
   }, [view, distance]);
   useEffect(() => () => geometry.dispose(), [geometry]);
+  // Hand the picture to the GPU right away, also while this view is hidden.
+  useEffect(() => {
+    gl.initTexture(map);
+    onReady();
+  }, [gl, map, onReady]);
   return (
     // The picture has its final colours: no light, no tone mapping, no fog.
     <mesh geometry={geometry}>
@@ -120,9 +132,12 @@ interface WindowFrontProps {
   background: string;
   /** Upright screen: higher windows and the picture made for it. */
   tall: boolean;
+  visible: boolean;
+  /** The hall is loaded and on the GPU. */
+  onReady: () => void;
 }
 
-export default function WindowFront({ wall, background, tall }: WindowFrontProps) {
+export default function WindowFront({ wall, background, tall, visible, onReady }: WindowFrontProps) {
   const top = (tall ? GLASS_TOP.tall : GLASS_TOP.wide) * (wall.distance / HALL_WALL);
   const front = useMemo(() => buildFront(wall, top, background), [wall, top, background]);
   useEffect(
@@ -133,7 +148,7 @@ export default function WindowFront({ wall, background, tall }: WindowFrontProps
     [front],
   );
   return (
-    <group>
+    <group visible={visible}>
       <mesh geometry={front.solid}>
         <meshStandardMaterial vertexColors metalness={0.35} roughness={0.55} />
       </mesh>
@@ -141,7 +156,7 @@ export default function WindowFront({ wall, background, tall }: WindowFrontProps
         <meshBasicMaterial vertexColors toneMapped={false} fog={false} />
       </mesh>
       <Suspense fallback={null}>
-        <Hall view={tall ? HALL_VIEWS.tall : HALL_VIEWS.wide} distance={wall.distance} />
+        <Hall view={tall ? HALL_VIEWS.tall : HALL_VIEWS.wide} distance={wall.distance} onReady={onReady} />
       </Suspense>
     </group>
   );

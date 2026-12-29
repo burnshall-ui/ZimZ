@@ -62,6 +62,9 @@ const TALL_VIEW = 3.6;
 /** Matches the 1.2 s the operator needs to turn around. */
 const GLIDE_SECONDS = 0.5;
 
+/** After a phone was turned, sizes keep settling for this long. */
+const TURN_SECONDS = 0.5;
+
 /** Lower and closer than the overview, so the operator looks at you. */
 const FOCUS_ELEVATION = 20;
 
@@ -93,15 +96,23 @@ function CameraRig({ overview, outlook, focus, frame }: CameraRigProps) {
     return [...shot.position, ...shot.target, ...shot.offset];
   }, [overview, outlook, focus, frame, fov, width, height]);
 
-  // Current shot: position, target, view offset. Only the first frame and
-  // reduced motion jump, everything else glides.
+  // Current shot: position, target, view offset. The first frame, reduced motion
+  // and a turned phone jump, everything else glides.
   const shot = useRef<Glide | null>(null);
   const lastGoal = useRef<number[] | null>(null);
+  const turn = useRef({ upright: height > width, left: 0 });
 
   useFrame(({ camera, scene, size }, dt) => {
+    // The old shot makes no sense on the new shape: gliding there would keep the
+    // picture moving long after the phone has come to rest.
+    const upright = height > width;
+    if (turn.current.upright !== upright) turn.current = { upright, left: TURN_SECONDS };
+    const turned = turn.current.left > 0;
+    turn.current.left -= Math.min(dt, 0.08);
+
     if (lastGoal.current === goal) return;
     const jump =
-      !shot.current || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      !shot.current || turned || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     let glide =
       jump || !shot.current

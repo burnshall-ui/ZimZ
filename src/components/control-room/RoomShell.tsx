@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import { CanvasTexture, Shape, ShapeGeometry, SRGBColorSpace, Vector2 } from "three";
 import WindowFront from "@/src/components/control-room/WindowFront";
+import { useMediaQuery } from "@/src/hooks/useMediaQuery";
 import { roomWall, wallPoint, type ArcLayout, type RoomWall } from "@/src/lib/stationLayout";
 
 const FLOOR = "#182331";
@@ -90,6 +91,11 @@ interface RoomShellProps {
 
 export default function RoomShell({ layout, background }: RoomShellProps) {
   const tall = useThree((state) => state.size.width < state.size.height);
+  // A phone gets the windows for both ways of holding it. The second set follows
+  // once the first one shows, so turning the phone never opens an empty view.
+  const turnable = useMediaQuery("(pointer: coarse)");
+  const [settled, setSettled] = useState(false);
+  const settle = useCallback(() => setSettled(true), []);
   const { wall, map, floor } = useMemo(() => {
     const wall = roomWall(layout);
     const extent = layout.radius + 2.4;
@@ -107,7 +113,19 @@ export default function RoomShell({ layout, background }: RoomShellProps) {
       <mesh geometry={floor} rotation={[-Math.PI / 2, 0, 0]}>
         <meshStandardMaterial map={map} roughness={0.91} />
       </mesh>
-      <WindowFront wall={wall} background={background} tall={tall} />
+      {[true, false].map(
+        (upright) =>
+          (upright === tall || (turnable && settled)) && (
+            <WindowFront
+              key={upright ? "tall" : "wide"}
+              wall={wall}
+              background={background}
+              tall={upright}
+              visible={upright === tall}
+              onReady={settle}
+            />
+          ),
+      )}
     </group>
   );
 }
