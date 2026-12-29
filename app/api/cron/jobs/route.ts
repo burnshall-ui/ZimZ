@@ -15,7 +15,8 @@ export const runtime = "nodejs";
 
 export async function GET() {
   try {
-    const result = await gatewayRpc<CronListResult>("cron.list");
+    // Without this the Gateway leaves out paused tasks, and nobody could resume them.
+    const result = await gatewayRpc<CronListResult>("cron.list", { includeDisabled: true });
     return NextResponse.json({ jobs: result.jobs ?? [] });
   } catch (error) {
     const message =

@@ -16,6 +16,7 @@ import { DELETE as deleteAgent, PATCH as patchAgent } from "@/app/api/agents/[id
 import { GET as listAgents, POST as createAgent } from "@/app/api/agents/route";
 import { DELETE as deleteCron, PATCH as patchCron } from "@/app/api/cron/jobs/[jobId]/route";
 import { POST as runCron } from "@/app/api/cron/jobs/[jobId]/run/route";
+import { GET as listCron } from "@/app/api/cron/jobs/route";
 
 /** Params are a Promise in the App Router route signature. */
 const ctx = <T extends object>(params: T) => ({ params: Promise.resolve(params) });
@@ -213,6 +214,17 @@ describe("GET /api/agents", () => {
       error: "protocol mismatch",
       agents: [],
     });
+  });
+});
+
+describe("GET /api/cron/jobs", () => {
+  it("asks for paused jobs too, which the Gateway leaves out by default", async () => {
+    gatewayRpc.mockResolvedValue({ jobs: [{ id: "job-1", enabled: false }] });
+
+    const res = await listCron();
+
+    expect(callTo("cron.list")).toEqual({ includeDisabled: true });
+    await expect(res.json()).resolves.toEqual({ jobs: [{ id: "job-1", enabled: false }] });
   });
 });
 
