@@ -12,7 +12,7 @@ const FLOOR = "#182331";
 // One baked floor map per layout, no lights or render loop for the markings.
 function floorMap(layout: ArcLayout, extent: number) {
   const canvas = document.createElement("canvas");
-  const size = layout.stations.length > 7 ? 2048 : 1024;
+  const size = 2048;
   canvas.width = canvas.height = size;
   const c = canvas.getContext("2d")!;
   c.translate(size / 2, size / 2);
@@ -20,9 +20,21 @@ function floorMap(layout: ArcLayout, extent: number) {
   const r = layout.radius;
   c.fillStyle = FLOOR;
   c.fillRect(-extent, -extent, 2 * extent, 2 * extent);
+  // Plates in slightly different shades, so the floor is not one flat colour.
+  const bands = [r - 2.9, r - 2.05, r - 1.01, r - 0.49, r + 0.44, r + 1.34, r + 1.96].filter((k) => k > 0);
+  bands.slice(1).forEach((outer, band) => {
+    for (let i = 0; i < 32; i++) {
+      const shade = (((i * 37 + band * 53) * 29) % 101) / 101;
+      c.fillStyle = shade > 0.5 ? `rgb(120 165 200 / ${(shade - 0.5) * 0.11})` : `rgb(0 4 12 / ${(0.5 - shade) * 0.34})`;
+      c.beginPath();
+      c.arc(0, 0, outer, (i * Math.PI) / 16, ((i + 1) * Math.PI) / 16);
+      c.arc(0, 0, bands[band], ((i + 1) * Math.PI) / 16, (i * Math.PI) / 16, true);
+      c.fill();
+    }
+  });
   c.lineWidth = 0.011;
   c.strokeStyle = "#0a121e";
-  for (const radius of [r - 1.01, r - 0.49, r + 0.44, r + 1.34, r + 1.96]) {
+  for (const radius of bands) {
     c.beginPath();
     c.arc(0, 0, radius, 0, Math.PI * 2);
     c.stroke();
@@ -31,7 +43,7 @@ function floorMap(layout: ArcLayout, extent: number) {
     c.save();
     c.rotate(i * Math.PI / 16);
     c.fillStyle = "#101b27";
-    c.fillRect(-0.005, -r - 2.2, 0.01, 3.2);
+    c.fillRect(-0.005, -r - 2.2, 0.01, 2.2 + r - bands[0]);
     c.fillStyle = "#517384";
     c.fillRect(-0.007, -r + 0.82, 0.014, 0.075);
     c.restore();
@@ -51,7 +63,8 @@ function floorMap(layout: ArcLayout, extent: number) {
     c.font = "600 137px monospace";
     c.textAlign = "center";
     c.textBaseline = "middle";
-    c.fillText(String(i + 1).padStart(2, "0"), 0, 0);
+    // At the corner of the platform, the middle belongs to the light trace.
+    c.fillText(String(i + 1).padStart(2, "0"), -560, 0);
     c.restore();
   });
   // The markings fade into the plain floor. Its colour reaches the edge of the

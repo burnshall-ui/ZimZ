@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef } from "react";
 import { Canvas, useThree, useFrame } from "@react-three/fiber";
 import { Fog, PMREMGenerator, Vector3, type PerspectiveCamera } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import FloorLogo from "./FloorLogo";
 import RoomShell from "./RoomShell";
 import { OperatorStation } from "@/src/components/OperatorStation";
 import {
@@ -16,6 +17,7 @@ import {
   type Frame,
   type Vec3,
 } from "@/src/lib/stationLayout";
+import { RING_INSET } from "@/src/lib/floorTraces";
 import { glideStep, restAt, type Glide } from "@/src/lib/glide";
 import type { Partner } from "@/src/lib/teamwork";
 import type { Agent } from "@/src/types/agent";
@@ -156,7 +158,7 @@ function CameraRig({ overview, outlook, focus, frame }: CameraRigProps) {
 
 /** Ring sits just behind the chairs and spans the stations plus a little. */
 function ringGeometry(layout: ArcLayout) {
-  const radius = layout.radius - 0.75;
+  const radius = layout.radius - RING_INSET;
   const first = layout.stations[0]?.rotationY ?? 0;
   // rotationY = -theta, so the stations cover theta in [-first, first].
   // Capped below 90°: ends closer to the camera would only push it back.
@@ -250,6 +252,7 @@ export default function ControlRoomScene({ agents, partners, selectedId, frame, 
 
         <CameraRig overview={points} outlook={outlook} focus={focus} frame={frame} />
         <FloorRing layout={layout} />
+        <FloorLogo layout={layout} agents={agents} />
         <RoomShell layout={layout} background={BACKGROUND} />
 
         <Suspense fallback={null}>

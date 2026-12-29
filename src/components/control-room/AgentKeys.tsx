@@ -18,7 +18,7 @@ interface AgentKeysProps {
 export default function AgentKeys({ agents, statusText, selectedId, onToggle }: AgentKeysProps) {
   if (agents.length === 0) return null;
   return (
-    <nav aria-label="Agents" className="flex overflow-x-auto px-4 pb-4 pt-3 sm:px-6 sm:pb-6">
+    <nav aria-label="Agents" className="flex overflow-x-auto px-4 pb-4 pt-3 sm:px-6 sm:pb-6 short:pb-1 short:pt-1">
       <ul className="pointer-events-auto mx-auto flex gap-1.5">
         {agents.map((agent) => {
           const { color } = agentStatus[agent.status];
