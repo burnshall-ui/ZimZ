@@ -1,5 +1,19 @@
 @import "tailwindcss";
 
+/* A phone on its side: barely 340px are left between the browser bars. */
+@custom-variant short {
+  @media (max-height: 500px) {
+    @slot;
+  }
+}
+
+/* Any phone, upright or on its side. */
+@custom-variant compact {
+  @media (max-width: 767px), (max-height: 500px) {
+    @slot;
+  }
+}
+
 :root {
   --background: #030712;
   --foreground: #e2e8f0;
@@ -16,6 +30,8 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 .cyber-grid-bg {
@@ -62,4 +78,139 @@ body {
 .terminal-scroll::-webkit-scrollbar-thumb {
   background: rgba(34, 211, 238, 0.45);
   border-radius: 999px;
+}
+
+/* ── Holographic surfaces, matching the Control Room ─────────────────── */
+
+/* Two cut corners. The pseudo elements draw the slanted edges, which the
+   clip path would otherwise leave without a border. */
+.holo {
+  --cut: 14px;
+  --edge: rgba(103, 232, 249, 0.22);
+  position: relative;
+  background: linear-gradient(160deg, rgba(22, 52, 76, 0.72), rgba(7, 15, 27, 0.9) 60%);
+  border: 1px solid var(--edge);
+  clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut)));
+}
+
+.holo::before,
+.holo::after {
+  content: "";
+  position: absolute;
+  width: calc(var(--cut) + 1px);
+  height: calc(var(--cut) + 1px);
+  pointer-events: none;
+  background: linear-gradient(
+    to top right,
+    transparent calc(50% - 1px),
+    rgba(103, 232, 249, 0.75) calc(50% - 1px) calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
+}
+
+.holo::before {
+  top: -1px;
+  right: -1px;
+}
+
+.holo::after {
+  bottom: -1px;
+  left: -1px;
+}
+
+@layer components {
+  .holo-button {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border: 1px solid rgba(103, 232, 249, 0.35);
+    background: rgba(34, 211, 238, 0.12);
+    padding: 0 1rem;
+    font-size: 0.875rem;
+    color: #cffafe;
+    transition: background-color 0.15s;
+  }
+
+  .holo-button:hover {
+    background: rgba(34, 211, 238, 0.22);
+  }
+
+  .holo-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
+
+  .holo-quiet {
+    border-color: transparent;
+    background: transparent;
+    color: #cbd5e1;
+  }
+
+  .holo-danger {
+    border-color: rgba(251, 113, 133, 0.35);
+    background: rgba(251, 113, 133, 0.1);
+    color: #fecdd3;
+  }
+
+  .holo-danger:hover {
+    background: rgba(251, 113, 133, 0.2);
+  }
+
+  .holo-chip {
+    display: inline-flex;
+    min-height: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    padding: 0 clamp(0.125rem, 1.5vw, 0.875rem);
+    font-size: 0.8125rem;
+    color: #cbd5e1;
+  }
+
+  .holo-chip-on {
+    border-color: rgba(103, 232, 249, 0.7);
+    background: rgba(34, 211, 238, 0.2);
+    color: #ecfeff;
+  }
+
+  /* 16px, or Safari on a phone zooms in on every field. */
+  .holo-input {
+    min-height: 2.75rem;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    background-color: rgba(2, 6, 14, 0.75);
+    padding: 0.5rem 0.75rem;
+    font-size: 1rem;
+    color: #f1f5f9;
+    color-scheme: dark;
+  }
+
+  /* Safari would otherwise draw these in its own grey. */
+  select.holo-input,
+  input[type="time"].holo-input {
+    appearance: none;
+  }
+
+  select.holo-input {
+    padding-right: 2.25rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2367e8f9' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 0.75rem center;
+    background-size: 1rem;
+    background-repeat: no-repeat;
+  }
+
+  .holo-input::placeholder {
+    color: #64748b;
+  }
+
+  .holo-input:focus {
+    border-color: rgba(34, 211, 238, 0.7);
+    outline: none;
+  }
+
+  :is(.holo-button, .holo-chip):focus-visible {
+    outline: 2px solid #67e8f9;
+    outline-offset: 2px;
+  }
 }

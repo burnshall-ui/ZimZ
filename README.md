@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./public/screenshots/agent-grid-view.png" alt="ZIMZ Agent Grid" width="100%" />
+  <img src="./public/screenshots/control-room.png" alt="ZIMZ Control Room — every agent is a robot at its own desk, above a spaceship hangar" width="100%" />
 </p>
 
 <h1 align="center">Z I M Z</h1>
@@ -28,36 +28,32 @@ Built for operators who run OpenClaw on a VPS or homelab and want a clean overvi
 ## Screenshots
 
 <p align="center">
-  <img src="./public/screenshots/agent-grid-view.png" alt="Agent Grid — desktop view with 4 agents and detail bubble" width="48%" style="vertical-align: top;" />
+  <img src="./public/screenshots/control-room-focus.png" alt="A selected robot turns to you with its conversation" width="48%" style="vertical-align: top;" />
   &nbsp;
-  <img src="./public/screenshots/live-map-sim.gif" alt="Office Map — animated state transitions in Live Map" width="48%" style="vertical-align: top;" />
+  <img src="./public/screenshots/tasks.png" alt="Tasks — the next 24 hours and every scheduled job" width="48%" style="vertical-align: top;" />
 </p>
 
 <p align="center">
-  <img src="./public/screenshots/mobile-dashboard.png" alt="Mobile — iPhone home screen shortcut with live Gateway connection" width="30%" />
+  <img src="./public/screenshots/mobile.png" alt="The Control Room on a phone" width="30%" />
 </p>
 
 <p align="center">
-  <sub>Left: Agent Grid with detail bubble &nbsp;·&nbsp; Right: Live Map animation with status transitions &nbsp;·&nbsp; Bottom: Mobile via iOS home button</sub>
+  <sub>Left: talking to an agent &nbsp;·&nbsp; Right: scheduled tasks &nbsp;·&nbsp; Bottom: on a phone</sub>
 </p>
 
 ## Features
 
-**Agent Management** — Add, inspect, configure, and delete agents directly from the dashboard. Each action maps to a Gateway RPC call (`agents.create`, `agents.list`, `agents.update`, `agents.delete`).
+**Control Room** — One full-screen 3D room where every agent is a robot at its own desk, with a view over a spaceship hangar. The status shows in its lights and movement. Click a robot and it turns to you with the conversation so far, ready for a prompt. Replies appear as formatted text. Click it again and it goes back to work. When one agent asks another, both turn to each other and talk. When an agent needs your OK for a command, it raises an arm and pulses amber until you allow or deny it.
 
-**Live Status** — Persistent WebSocket connection to the Gateway streams events (`agent`, `heartbeat`, `chat`, `presence`) via Server-Sent Events to the browser. Agent cards update in real-time without refresh.
+**A room that tells you things** — Light runs along the floor from every busy desk to the ZIMZ inlay. A heartbeat in the floor ring means the Gateway is connected. When it is gone, the ring breaks into red dashes, the name turns red and the energy field in the hangar goes down.
 
-**Three Views** — Switch between Agent Grid (card layout with detail bubbles), Office Map (agents grouped by status zones with dissolve transitions), and Task Scheduler (cron jobs with create/edit/run/delete).
+**Tasks** — The dial in the floor shows the next 24 hours, with a light for every run and the time until the next one. Tap it to see all scheduled jobs in plain words, run them now, pause, edit or delete them. New ones are set up as interval, daily, weekly, monthly or with a cron expression. An edit only sends what you changed, so jobs ZIMZ cannot fully show, commands for example, stay intact.
 
-**Agent Bubble** — Click any agent card to open a detail overlay with two tabs: Info (current task, live log stream) and Settings (SOUL.md and MEMORY.md editor with live save via Gateway RPC, danger zone for deletion).
+**Agent Settings** — The brain symbol in an agent's panel opens its SOUL.md and MEMORY.md for editing, and lets you delete the agent. Files are read and written through the Gateway (`agents.files.get` / `agents.files.set`).
 
-**Workspace File Editing** — Read and write agent workspace files (SOUL.md, MEMORY.md) directly from the dashboard. Changes are persisted through the Gateway via `agents.files.get` / `agents.files.set` RPC calls.
+**Live Status** — A persistent WebSocket connection to the Gateway streams events (`agent`, `heartbeat`, `chat`, `presence`) via Server-Sent Events to the browser, no refresh needed.
 
-**Model Assignment** — Assign or change the AI model for each agent via the dashboard. Models are fetched from the Gateway's configured provider list.
-
-**Task Scheduler** — Create and manage cron jobs assigned to specific agents. Supports cron expressions, interval schedules, one-shot timers, delivery/announce options (Telegram, Discord, Slack, WhatsApp, and more), and configurable delivery targets.
-
-**Gateway Health** — Header shows live connection status (connected/disconnected) and agent count. Status endpoint exposes `health` and `system-presence` data.
+**Light on the device** — Robots are single skinned meshes, the hangar is one picture with animated lights in one draw call. In a test with nine agents an older iPhone kept 58 to 60 fps. With "reduce motion" switched on, the room holds still.
 
 **PWA / Mobile Ready** — Installable as Progressive Web App on iOS and Android. Standalone display mode, custom app icon, responsive layout optimized for all screen sizes.
 
@@ -68,6 +64,7 @@ Built for operators who run OpenClaw on a VPS or homelab and want a clean overvi
 | Framework | Next.js 16 (App Router, SSR) |
 | Frontend | React 19, TypeScript 5 |
 | Styling | Tailwind CSS v4 (dark mode, terminal aesthetic) |
+| 3D | three.js, React Three Fiber |
 | Animation | Framer Motion |
 | Icons | Lucide React |
 | Gateway | WebSocket RPC via `ws` (server-side) |
@@ -172,7 +169,7 @@ Run `next start` behind `systemd` or `pm2`, reverse-proxy via Nginx or Caddy ins
 app/
   layout.tsx              # Root layout (dark theme, Orbitron font, PWA metadata)
   page.tsx                # SSR entry — Gateway RPC for agent list + workspace files
-  globals.css             # Tailwind + cyberpunk CSS
+  globals.css             # Tailwind + holographic surfaces
   api/
     agents/route.ts       # agents.list / agents.add + files enrichment
     agents/[id]/route.ts  # GET / PATCH / DELETE + agents.files.get/set
@@ -190,22 +187,30 @@ public/
 src/
   lib/
     openclawGateway.ts    # WS RPC client + GatewayEventManager singleton
+    schedule.ts, tasks.ts # Schedules in plain words, safe edits of cron jobs
+    operatorModel.ts      # Merges a robot's parts into one skinned mesh
+    hallBackdrop.ts, hangarLights.ts, floorTraces.ts  # Geometry of the room
   hooks/
-    useGatewayEvents.ts   # React hook — SSE consumer, live agent status
+    useGatewayEvents.ts   # SSE consumer, live agent status
+    useTasks.ts           # Scheduled jobs, read back after every change
   components/
-    DashboardView.tsx     # Main layout with header, views, live events
-    AgentGrid.tsx         # Card grid layout
-    AgentCard.tsx         # Individual agent card
-    AgentBubble.tsx       # Detail popup (Info + Settings tabs, file save)
-    OfficeMap.tsx         # Status zone map with dissolve transitions
-    AddAgentModal.tsx     # Agent registration modal
-    TasksView.tsx         # Cron job scheduler with delivery options
+    DashboardView.tsx     # Holds the live state, renders the Control Room
+    OperatorStation.tsx   # One robot with desk, animations and status light
+    control-room/         # 3D room, floor, windows, prompt panel, agent settings
+    tasks/                # Task list, 24 hour track, editor
     ConfirmDialog.tsx     # Reusable confirmation dialog
+    AddAgentModal.tsx     # Agent registration, currently not offered in the UI
   types/
     agent.ts              # Agent types (OpenClaw-compatible, incl. soulMd/memoryMd)
     cron.ts               # Cron types (schedules, payloads, delivery channels)
   data/
     mockData.ts           # Fallback agents (when Gateway is offline)
+
+tools/
+  backdrop/               # The hangar panorama and the script that cuts the window pictures
+  blender/
+    operator_poses.py     # Adds listening, talking and raising an arm, run it after every new model export
+    hall_backdrop.py      # Renders a template for a new view out of the windows
 ```
 
 ## OpenClaw Docs

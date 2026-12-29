@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import type { AgentStatus } from "@/src/types/agent";
+import { applyChatEvent, chatEventStatus, type ChatMessage, type LiveReply } from "@/src/lib/agentChat";
+import { parseApprovalEvent, type Approval } from "@/src/lib/approvalEvents";
+import { applyTeamEvent, confirmAnswer, partnersOf, possibleAnswer, type Talk } from "@/src/lib/teamwork";
 
 // ──────────────────────────────────────────────
 // Types for Gateway events
@@ -23,9 +26,26 @@ interface ConnectionStatus {
 
 interface AgentStatusUpdate {
   agentId: string;
-  status: AgentStatus;
+  /** Left out when an event says nothing about it. */
+  status?: AgentStatus;
   task?: string;
   log?: string;
+}
+
+/** Which colleague asked in this run? The message can reach the history a moment later. */
+async function findAsker(agent: string, run: string): Promise<string | undefined> {
+  for (const delay of [0, 700, 1500]) {
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    try {
+      const res = await fetch(`/api/agents/${encodeURIComponent(agent)}/messages`);
+      const { messages } = (await res.json()) as { messages?: ChatMessage[] };
+      const question = messages?.find((m) => m.role === "user" && m.runId === run);
+      if (question) return question.from;
+    } catch {
+      // Try again. Without an answer the pair is just not shown.
+    }
+  }
+  return undefined;
 }
 
 // ──────────────────────────────────────────────
@@ -39,9 +59,44 @@ export function useGatewayEvents() {
   const [agentUpdates, setAgentUpdates] = useState<Map<string, AgentStatusUpdate>>(
     new Map(),
   );
+  // Latest reply per agent, for the conversation in the Control Room.
+  const [replies, setReplies] = useState<Map<string, LiveReply>>(new Map());
+  // Agents asking each other. The ref lets events build on each other within one tick.
+  const [talks, setTalks] = useState<Talk[]>([]);
+  const talksRef = useRef<Talk[]>([]);
+  const updateTalks = useCallback((next: Talk[]) => {
+    if (next === talksRef.current) return;
+    talksRef.current = next;
+    setTalks(next);
+  }, []);
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const connectRef = useRef<() => void>(() => {});
+  // What waits for a decision. Settled ids are kept, so a slower list request
+  // cannot bring back something that has been answered in the meantime.
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  const settledRef = useRef<Set<string>>(new Set());
+  const addApprovals = useCallback((incoming: Approval[]) => {
+    setApprovals((prev) => {
+      const fresh = incoming.filter(
+        (a) => !settledRef.current.has(a.id) && !prev.some((known) => known.id === a.id),
+      );
+      return fresh.length > 0 ? [...prev, ...fresh] : prev;
+    });
+  }, []);
+  const dropApproval = useCallback((id: string) => {
+    settledRef.current.add(id);
+    setApprovals((prev) => (prev.some((a) => a.id === id) ? prev.filter((a) => a.id !== id) : prev));
+  }, []);
+  const loadApprovals = useCallback(async () => {
+    try {
+      const res = await fetch("/api/approvals");
+      const data = (await res.json()) as { approvals?: Approval[] };
+      if (res.ok && data.approvals) addApprovals(data.approvals);
+    } catch {
+      // New requests still arrive as events.
+    }
+  }, [addApprovals]);
 
   /** Parse agent-related events and derive status updates */
   const processGatewayEvent = useCallback((evt: GatewaySSEEvent) => {
@@ -49,6 +104,23 @@ export function useGatewayEvents() {
 
     const payload = evt.payload as Record<string, unknown> | null;
     if (!payload) return;
+
+    const approval = parseApprovalEvent(evt.event, payload);
+    if (approval) {
+      if (approval.kind === "resolved") {
+        dropApproval(approval.approvalId);
+      } else {
+        const { approval: request } = approval;
+        addApprovals([request]);
+        setAgentUpdates((prev) =>
+          new Map(prev).set(request.agentId, {
+            agentId: request.agentId,
+            log: `[${new Date().toLocaleTimeString()}] approval requested: ${request.action.slice(0, 80)}`,
+          }),
+        );
+      }
+      return;
+    }
 
     // agentId can be direct OR embedded in sessionKey ("agent:{agentId}:...")
     let agentId = (payload.agentId ?? payload.agent) as string | undefined;
@@ -59,6 +131,24 @@ export function useGatewayEvents() {
       }
     }
     if (!agentId) return;
+
+    if (evt.event === "agent") {
+      const answer = possibleAnswer(talksRef.current, payload);
+      updateTalks(applyTeamEvent(talksRef.current, payload));
+      if (answer) {
+        void findAsker(answer.agent, answer.run).then((from) => {
+          if (from) updateTalks(confirmAnswer(talksRef.current, from, answer));
+        });
+      }
+    }
+
+    if (evt.event === "chat") {
+      const id = agentId;
+      setReplies((prev) => {
+        const next = applyChatEvent(prev.get(id), payload);
+        return next ? new Map(prev).set(next.agentId, next.reply) : prev;
+      });
+    }
 
     let update: AgentStatusUpdate | null = null;
 
@@ -71,8 +161,8 @@ export function useGatewayEvents() {
           const phase = data?.phase as string | undefined;
           if (phase === "start") {
             update = { agentId, status: "working", task: "Running…", log: `[${new Date().toLocaleTimeString()}] lifecycle: start` };
-          } else if (phase === "end") {
-            update = { agentId, status: "idle", log: `[${new Date().toLocaleTimeString()}] lifecycle: end` };
+          } else if (phase === "end" || phase === "error") {
+            update = { agentId, status: "idle", log: `[${new Date().toLocaleTimeString()}] lifecycle: ${phase}` };
           }
         } else if (stream === "assistant") {
           const text = (data?.text ?? data?.delta) as string | undefined;
@@ -111,17 +201,12 @@ export function useGatewayEvents() {
         break;
       }
       case "chat": {
-        const preview = (payload.preview ?? "Processing message") as string;
-        update = {
-          agentId,
-          status: "working",
-          task: preview,
-          log: `[${new Date().toLocaleTimeString()}] chat: ${preview.slice(0, 100)}`,
-        };
-        break;
-      }
-      case "presence": {
-        update = { agentId, status: "collaborating", log: `[${new Date().toLocaleTimeString()}] presence: collaborating` };
+        // The text itself arrives on the assistant stream above. What counts here
+        // is the end: "final" comes after lifecycle end and must not wake the robot.
+        const status = chatEventStatus(payload);
+        if (status) {
+          update = { agentId, status, task: status === "working" ? "Thinking…" : undefined };
+        }
         break;
       }
     }
@@ -133,7 +218,7 @@ export function useGatewayEvents() {
         return next;
       });
     }
-  }, []);
+  }, [updateTalks, addApprovals, dropApproval]);
 
   /** Connect to the SSE endpoint */
   const connect = useCallback(() => {
@@ -146,6 +231,7 @@ export function useGatewayEvents() {
       try {
         const data = JSON.parse(e.data) as ConnectionStatus;
         setGatewayConnected(data.connected);
+        if (data.connected) void loadApprovals();
       } catch {
         // ignore parse errors
       }
@@ -171,6 +257,10 @@ export function useGatewayEvents() {
     es.onerror = () => {
       // EventSource auto-reconnects, but we track the state
       setGatewayConnected(false);
+      // Events may be missed from here on. The history fills the gap on reconnect.
+      setReplies(new Map());
+      updateTalks([]);
+      setApprovals([]);
       eventSourceRef.current = null;
       es.close();
 
@@ -182,7 +272,7 @@ export function useGatewayEvents() {
         }, 5000);
       }
     };
-  }, [processGatewayEvent]);
+  }, [processGatewayEvent, updateTalks, loadApprovals]);
 
   useEffect(() => {
     // Keep the ref in sync with the latest connect callback
@@ -192,7 +282,18 @@ export function useGatewayEvents() {
   useEffect(() => {
     connect();
 
+    // A phone puts hidden pages to sleep and drops the stream. Do not wait for
+    // the timer when somebody looks at the page again.
+    const wake = () => {
+      if (document.visibilityState !== "visible" || eventSourceRef.current) return;
+      if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+      connectRef.current();
+    };
+    document.addEventListener("visibilitychange", wake);
+
     return () => {
+      document.removeEventListener("visibilitychange", wake);
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
         eventSourceRef.current = null;
@@ -203,6 +304,8 @@ export function useGatewayEvents() {
       }
     };
   }, [connect]);
+
+  const partners = useMemo(() => partnersOf(talks), [talks]);
 
   /** Get the latest status update for a specific agent */
   const getAgentUpdate = useCallback(
@@ -217,5 +320,9 @@ export function useGatewayEvents() {
     lastEvent,
     agentUpdates,
     getAgentUpdate,
+    replies,
+    partners,
+    approvals,
+    dropApproval,
   };
 }

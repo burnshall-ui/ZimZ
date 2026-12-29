@@ -98,8 +98,14 @@ function loadDeviceIdentity(): DeviceIdentity | null {
   }
 }
 
+/**
+ * What the event connection can handle. The Gateway sends approval requests only
+ * to clients that say so, without it no agent ever shows up as waiting.
+ */
+const EVENT_CAPS = ["approvals"];
+
 /** Build the connect params shared by one-shot and persistent connections */
-function buildConnectParams(clientId: string, nonce?: string) {
+function buildConnectParams(clientId: string, nonce?: string, caps?: string[]) {
   const role = "operator";
   const scopes = ["operator.admin"];
   const device = loadDeviceIdentity();
@@ -119,6 +125,7 @@ function buildConnectParams(clientId: string, nonce?: string) {
     },
     role,
     scopes,
+    ...(caps ? { caps } : {}),
   };
 
   if (device) {
@@ -382,7 +389,7 @@ class GatewayEventManager extends EventEmitter {
             type: "req",
             id: "connect",
             method: "connect",
-            params: buildConnectParams("zimz-events", nonce),
+            params: buildConnectParams("zimz-events", nonce, EVENT_CAPS),
           }),
         );
         return;

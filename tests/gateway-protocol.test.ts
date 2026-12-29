@@ -32,6 +32,11 @@ describe("Gateway protocol negotiation", () => {
     expect(numericField("minProtocol")).toBeLessThanOrEqual(3);
   });
 
+  it("registers for approvals, otherwise the Gateway never sends any", () => {
+    expect(source).toMatch(/EVENT_CAPS = \[[^\]]*"approvals"/);
+    expect(source).toContain('buildConnectParams("zimz-events", nonce, EVENT_CAPS)');
+  });
+
   it("does not hardcode a foreign home directory", () => {
     // The device identity path used to fall back to /home/canni.
     expect(source).not.toMatch(/\/home\/[a-z]+/);
