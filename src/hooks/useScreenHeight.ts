@@ -1,24 +1,20 @@
 "use client";
 
 import { useEffect } from "react";
+import { pageHeight } from "@/src/lib/screenHeight";
 
-/**
- * Started from the home screen, an iPhone reports a page height that is short by
- * the status bar, although the page reaches below it. That leaves an empty strip
- * at the bottom. There the real height goes into --screen-height, everywhere
- * else the variable stays unset and 100dvh applies.
- */
+/** Puts the height of the page into --screen-height where 100dvh is wrong, see pageHeight. */
 export function useScreenHeight() {
   useEffect(() => {
-    // Only Apple's touch devices know this property.
-    if (!(navigator as { standalone?: boolean }).standalone || navigator.maxTouchPoints === 0) return;
     const { style } = document.documentElement;
     const measure = () => {
-      // screen keeps its upright numbers when the phone is turned
-      const sides = [screen.width, screen.height].sort((a, b) => a - b);
-      const full = innerHeight > innerWidth ? sides[1] : sides[0];
-      const missing = full - innerHeight;
-      if (missing > 0 && missing < 100) style.setProperty("--screen-height", `${full}px`);
+      const height = pageHeight({
+        // Only Safari knows this property, and only touch devices have a home screen.
+        standalone: (navigator as { standalone?: boolean }).standalone === true && navigator.maxTouchPoints > 0,
+        pageWidth: innerWidth,
+        screen: [screen.width, screen.height],
+      });
+      if (height) style.setProperty("--screen-height", `${height}px`);
       else style.removeProperty("--screen-height");
     };
     measure();
